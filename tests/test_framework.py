@@ -164,3 +164,9 @@ def test_device_test_alias(port):
         assert any("sensor.whoami[baro]" in l and "PASS" in l for l in lines), lines
     finally:
         dut.close()
+
+
+def test_builtin_profiles_without_yaml(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)                 # no soartest.yaml anywhere up the tree here
+    cfg = config.load(profile="smoke", cli={})
+    assert "sensor.whoami" in cfg["suites"]["include"]

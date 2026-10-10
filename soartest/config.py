@@ -15,7 +15,11 @@ DEFAULTS: dict[str, Any] = {
     "target": {"port": "auto", "baud": 115200, "boot_wait_s": 2.0},
     "can": {"enabled": False, "interface": "virtual", "channel": "vcan0", "bitrate": 500000},
     "suites": {"include": ["*"], "exclude": [], "destructive": False, "slow": False, "manual": False},
-    "profiles": {},
+    "profiles": {                   # built in, so `-p smoke` works with no soartest.yaml
+        "smoke": {"include": ["sensor.whoami", "flash.id", "uart.echo", "sys.*"]},
+        "sensors": {"include": ["sensor"]},
+        "bench": {"include": ["*"], "destructive": True},
+    },
     "overrides": {},
     "commands": {},
     "hooks": [],
