@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "soartest"
+version = "0.1.0"
+description = "Self-describing hardware test runner for SOAR avionics"
+requires-python = ">=3.9"
+dependencies = ["pyserial>=3.5", "pyyaml>=6", "pytest>=7"]
+
+[project.optional-dependencies]
+can = ["python-can>=4.2"]
+
+[project.scripts]
+soartest = "soartest.cli:main"
+
+[tool.setuptools]
+packages = ["soartest", "soartest._tests"]
+
+[tool.setuptools.package-data]
+soartest = ["templates/*.yaml"]

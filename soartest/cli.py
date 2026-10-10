@@ -1,0 +1,275 @@
+"""soartest - one command for SOAR hardware tests.
+
+  soartest init                      write a starter soartest.yaml here
+  soartest list   [-p smoke]         ask the board what tests it has
+  soartest run    [-p smoke] [PATTERN ...] [--destructive]
+  soartest term                      serial terminal, logged to debug_log/
+  Add --port sim to any command to use the host simulator (no hardware).
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+
+from . import config as config_mod
+from .dut import Dut, DutError
+from .hooks import load_hook_files
+from .commands import as_tests as command_tests
+from .selection import build_cases, expand
+from .seriallog import open_log
+from .transport import open_transport
+
+C = {"g": "\033[32m", "r": "\033[31m", "y": "\033[33m", "d": "\033[2m", "b": "\033[1m", "x": "\033[0m"}
+if not sys.stdout.isatty():
+    C = {k: "" for k in C}
+
+
+def _common(p: argparse.ArgumentParser) -> None:
+    p.add_argument("-c", "--config", help="path to soartest.yaml (default: search upward)")
+    p.add_argument("--port", help="serial port, 'auto', or 'sim'")
+    p.add_argument("--baud", type=int)
+    p.add_argument("-p", "--profile", help="named profile from soartest.yaml")
+
+
+def _load(a) -> dict:
+    cli = {"target.port": a.port, "target.baud": a.baud}
+    for flag in ("destructive", "slow", "manual"):
+        if getattr(a, flag, False):
+            cli[f"suites.{flag}"] = True
+    if getattr(a, "can", None):
+        cli["can.enabled"] = True
+    return config_mod.load(a.config, a.profile, cli)
+
+
+def _open(cfg: dict, tag: str):
+    t = open_transport(str(cfg["target"]["port"]), int(cfg["target"]["baud"]))
+    t.log = open_log(cfg, tag, t.port)
+    return t
+
+
+def _connect(cfg: dict, tag: str = "run", wait: float | None = None) -> Dut:
+    t = _open(cfg, tag)
+    dut = Dut(t)
+    info = dut.hello(wait_s=wait or float(cfg["target"].get("boot_wait_s", 2.0)) + 1.0)
+    print(f"{C['d']}connected: {info.get('board')} fw={info.get('fw')} proto={info.get('proto')} "
+          f"tests={info.get('n')} via {t.port}{C['x']}")
+    if t.log:
+        print(f"{C['d']}log: {t.log.path}{C['x']}")
+    return dut
+
+
+def _parse_sets(sets: list[str] | None, cfg: dict) -> None:
+    """--set sensor.read[baro]:samples=4  ->  overrides[...]['args']['samples']=4"""
+    for s in sets or []:
+        test, _, kv = s.partition(":")
+        k, _, v = kv.partition("=")
+        if not (test and k and v):
+            raise SystemExit(f"--set expects TEST:KEY=VALUE, got {s!r}")
+        cfg["overrides"].setdefault(test, {}).setdefault("args", {})[k] = v
+
+
+def _parse_expects(exps: list[str] | None, cfg: dict) -> None:
+    """--expect 'baro:pressure_pa>80000'  (appends a check)"""
+    for e in exps or []:
+        test, _, clause = e.partition(":")
+        o = cfg["overrides"].setdefault(test, {})
+        o["expect+"] = f"{o['expect+']}; {clause}" if o.get("expect+") else clause
+
+
+# ---------------------------------------------------------------- commands --
+def cmd_init(a) -> int:
+    dst = Path.cwd() / config_mod.CONFIG_NAME
+    if dst.exists():
+        print(f"{dst} already exists")
+        return 1
+    shutil.copy(config_mod.TEMPLATE, dst)
+    print(f"wrote {dst} - edit target.port, then: soartest run -p smoke")
+    return 0
+
+
+def cmd_list(a) -> int:
+    cfg = _load(a)
+    dut = _connect(cfg, "list")
+    try:
+        tests = sorted(dut.list_tests() + command_tests(cfg), key=lambda t: t.name)
+        devices = dut.devices
+    finally:
+        dut.close()
+    selected = {c.name: c for c in build_cases(tests, cfg, a.patterns or None)}
+    all_cases = expand(tests)
+
+    def mark(name: str) -> str:
+        c = selected.get(name)
+        return (f"{C['g']}run {C['x']}" if c and not c.skip_reason else
+                f"{C['y']}gate{C['x']}" if c else f"{C['d']}off {C['x']}")
+
+    if devices:
+        print(f"\n{C['b']}devices{C['x']}")
+        for d in devices:
+            print(f"  {d.cls:<6} {d.name:<8} {d.part:<12} {C['d']}{d.expect}{C['x']}")
+
+    w = max((len(t.name) for t in tests), default=10)
+    cur = None
+    for t in tests:
+        if t.suite != cur:
+            cur = t.suite
+            print(f"\n{C['b']}{cur}{C['x']}")
+        flags = f" [{','.join(t.flag_names)}]" if t.flag_names else ""
+        rows = [c for c in all_cases if c.desc is t]
+        if t.cls and not a.verbose:                       # one compact line per test
+            names = [c.name for c in rows]
+            lead = mark(next((n for n in names if n in selected), names[0])) if names else "    "
+            on = " ".join(c.dev.name for c in rows if c.name in selected) or "-"
+            print(f"  {lead} {t.name:<{w}}  {t.help}{C['d']}{flags}  on: {on}{C['x']}")
+            continue
+        lead = mark(t.name) if not t.cls else "    "
+        print(f"  {lead} {t.name:<{w}}  {t.help}{C['d']}{flags}{C['x']}")
+        if a.verbose:
+            print(f"{C['d']}  {'':<{w + 6}} inputs: {t.args or '-'}{C['x']}")
+            if not t.cls and rows:
+                exp = selected[t.name].expect if t.name in selected else t.expect
+                print(f"{C['d']}  {'':<{w + 6}} expect: {exp or '-'}{C['x']}")
+        if t.cls and not rows:
+            print(f"{C['d']}         (no {t.cls} devices on this board){C['x']}")
+        for c in rows if t.cls else []:
+            exp = selected[c.name].expect if c.name in selected else c.desc.expect
+            tail = f"  expect: {exp}" if a.verbose and exp else ""
+            print(f"  {mark(c.name)}   [{c.dev.name}]{C['d']}{tail}{C['x']}")
+    n_run = sum(1 for c in selected.values() if not c.skip_reason)
+    n_gate = sum(1 for c in selected.values() if c.skip_reason)
+    print(f"\n{n_run} will run, {n_gate} gated, {len(all_cases) - len(selected)} not selected"
+          f"   (gate = needs --destructive / --slow / --manual)")
+    return 0
+
+
+def cmd_run(a, passthrough: list[str]) -> int:
+    import pytest
+    from .plugin import SoarPlugin
+
+    cfg = _load(a)
+    _parse_sets(a.set, cfg)
+    _parse_expects(a.expect, cfg)
+    load_hook_files(cfg.get("hooks"), cfg["_root"])
+    try:
+        dut = _connect(cfg)
+        tests = sorted(dut.list_tests() + command_tests(cfg), key=lambda t: t.name)
+    except DutError as e:
+        print(f"{C['r']}{e}{C['x']}")
+        return 3
+    cases = build_cases(tests, cfg, a.patterns or None) * max(1, a.repeat)
+    if not cases:
+        print("no tests selected (check suites.include / patterns)")
+        return 5
+
+    report = Path(cfg["_root"]) / cfg.get("report_dir", "test-reports")
+    report.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    targets = [str(Path(__file__).parent / "_tests")]
+    if cfg.get("tests_dir"):
+        targets.append(str(Path(cfg["_root"]) / cfg["tests_dir"]))
+    args = [*targets, "-q", "-rfEs", "-p", "no:cacheprovider",
+            f"--junitxml={report / f'soartest-{stamp}.xml'}", "-o", "junit_family=xunit1",
+            "--rootdir", str(Path(__file__).parent), *passthrough]
+    plugin = SoarPlugin(cfg, dut, cases)
+    cwd = os.getcwd()
+    try:
+        os.chdir(Path(__file__).parent)          # short, stable test ids in output
+        rc = pytest.main(args, plugins=[plugin])
+    finally:
+        os.chdir(cwd)
+        dut.close()
+    print(f"{C['d']}reports: {report}/soartest-{stamp}.xml, {report}/last_run.json{C['x']}")
+    return int(rc)
+
+
+def cmd_term(a) -> int:
+    """A minimal Termite: type commands, see replies, everything logged."""
+    import threading
+    cfg = _load(a)
+    t = _open(cfg, "term")
+    print(f"{C['b']}connected to {t.port}{C['x']} @ {cfg['target']['baud']}  -  type 'help', "
+          f"'exit' or Ctrl+C to quit")
+    if t.log:
+        print(f"{C['d']}logging to {t.log.path}{C['x']}")
+    stop = threading.Event()
+
+    def reader():
+        while not stop.is_set():
+            line = t.readline(0.2)
+            if line is not None:
+                col = C["g"] if " PASS " in line else C["r"] if (" FAIL " in line or " ERROR " in line) else ""
+                print(f"{col}{line}{C['x'] if col else ''}", flush=True)
+
+    th = threading.Thread(target=reader, daemon=True)
+    th.start()
+    try:
+        while True:
+            try:
+                line = input()
+            except EOFError:
+                break
+            if line.strip().lower() in ("exit", "quit", "q"):
+                break
+            t.write_line(line)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        import time
+        time.sleep(0.3)                     # let the last reply land in the log
+        stop.set()
+        th.join(timeout=1)
+        path = t.log.path if t.log else None
+        t.close()
+        if path:
+            print(f"\n{C['d']}saved {path}{C['x']}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    passthrough: list[str] = []
+    if "--" in argv:
+        i = argv.index("--")
+        argv, passthrough = argv[:i], argv[i + 1:]
+
+    ap = argparse.ArgumentParser(prog="soartest", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("init", help="write a starter soartest.yaml")
+
+    p = sub.add_parser("list", help="list tests the board reports")
+    _common(p)
+    p.add_argument("patterns", nargs="*", help="suites, tests, devices or globs: sensor imu flash.read '*.whoami'")
+    p.add_argument("-v", "--verbose", action="store_true", help="show inputs and expected outputs")
+
+    p = sub.add_parser("term", help="serial terminal (like Termite) that logs to debug_log/")
+    _common(p)
+
+    p = sub.add_parser("run", help="run tests (extra pytest args after --)")
+    _common(p)
+    p.add_argument("patterns", nargs="*", help="suite/test globs (default: suites.include)")
+    p.add_argument("--destructive", action="store_true", help="allow flash-erasing tests")
+    p.add_argument("--slow", action="store_true", help="allow slow tests")
+    p.add_argument("--manual", action="store_true", help="allow tests needing jumpers")
+    p.add_argument("--can", action="store_true", help="enable host CAN adapter hooks")
+    p.add_argument("--set", action="append", metavar="TEST:KEY=VAL", help="override a test input")
+    p.add_argument("--expect", action="append", metavar="TEST:CLAUSE", help="add an expected-output check")
+    p.add_argument("-n", "--repeat", type=int, default=1, help="run each selected test N times")
+
+    a = ap.parse_args(argv)
+    if a.cmd == "init":
+        return cmd_init(a)
+    if a.cmd == "list":
+        return cmd_list(a)
+    if a.cmd == "term":
+        return cmd_term(a)
+    return cmd_run(a, passthrough)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

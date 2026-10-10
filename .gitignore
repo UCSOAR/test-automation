@@ -1,0 +1,6 @@
+.venv/
+target/host/build/
+test-reports/
+__pycache__/
+*.egg-info/
+debug_log/

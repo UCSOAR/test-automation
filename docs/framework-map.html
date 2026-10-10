@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>soar-test Framework Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: avionics bench reference sheet. One column of numbered plates,
+   each plate = one diagram or table, with a sticky index. Host = violet,
+   board = teal, wire/UART = signal orange. */
+:root{
+  --bg:#F3F5F7; --surface:#FFFFFF; --ink:#13202D; --muted:#566576; --line:#D3DAE2;
+  --host:#5546C2; --host-bg:#ECEAFB; --board:#0C7763; --board-bg:#E0F3EE;
+  --wire:#D25A22; --wire-bg:#FCEADF; --ok:#2E7D3A; --ok-bg:#E3F2E5; --bad:#B8382A; --bad-bg:#FBE6E3;
+  --code-bg:#EEF1F5;
+  --f-display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --f-body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0E151D; --surface:#16202B; --ink:#E4EBF2; --muted:#93A3B4; --line:#2A3746;
+  --host:#AFA4F5; --host-bg:#24203F; --board:#5ECFB3; --board-bg:#112C27;
+  --wire:#F2925E; --wire-bg:#37211A; --ok:#7BD08A; --ok-bg:#16301B; --bad:#F0877A; --bad-bg:#3A1C19;
+  --code-bg:#1C2733; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0E151D; --surface:#16202B; --ink:#E4EBF2; --muted:#93A3B4; --line:#2A3746;
+  --host:#AFA4F5; --host-bg:#24203F; --board:#5ECFB3; --board-bg:#112C27;
+  --wire:#F2925E; --wire-bg:#37211A; --ok:#7BD08A; --ok-bg:#16301B; --bad:#F0877A; --bad-bg:#3A1C19;
+  --code-bg:#1C2733; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.6;padding-inline:16px;padding-block:0 64px}
+.wrap{max-width:1080px;margin:0 auto}
+h1,h2,h3{font-family:var(--f-display);font-weight:600;line-height:1.1;text-wrap:balance;margin:0}
+h1{font-size:clamp(40px,7vw,64px);letter-spacing:.01em}
+h2{font-size:30px}
+h3{font-size:20px}
+p{margin:0;max-width:68ch}
+code,.mono{font-family:var(--f-mono);font-size:.86em}
+code{background:var(--code-bg);padding:1px 5px;border-radius:4px}
+a{color:var(--host)}
+header.top{padding-block:40px 24px;display:grid;gap:16px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.lede{font-size:18px;color:var(--muted);max-width:70ch}
+.facts{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
+.fact{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 12px;display:flex;gap:8px;align-items:baseline}
+.fact b{font-family:var(--f-display);font-size:24px;font-variant-numeric:tabular-nums}
+.fact span{font-size:13px;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1.5px solid}
+nav.idx{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-block:1px solid var(--line);padding-block:8px;margin-bottom:28px;overflow-x:auto}
+nav.idx ol{list-style:none;margin:0;padding:0;display:flex;gap:4px;white-space:nowrap}
+nav.idx a{display:block;padding:4px 10px;border-radius:6px;text-decoration:none;color:var(--ink);font-size:14px}
+nav.idx a:hover,nav.idx a:focus-visible{background:var(--surface);outline:2px solid var(--host);outline-offset:-2px}
+nav.idx .n{font-family:var(--f-mono);color:var(--muted);font-size:12px;margin-right:6px}
+section.plate{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:28px clamp(16px,3vw,32px);margin-bottom:24px;display:grid;gap:18px;scroll-margin-top:64px}
+.plate-head{display:grid;gap:6px}
+.plate-head .eyebrow{color:var(--wire)}
+.fig{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:12px}
+.fig svg{display:block;width:100%;min-width:760px;height:auto}
+.fig.narrow svg{min-width:640px}
+svg text{font-family:var(--f-body);fill:var(--ink)}
+svg .tt{font-family:var(--f-display);font-weight:600;font-size:17px}
+svg .ts{font-size:12.5px;fill:var(--muted)}
+svg .tm{font-family:var(--f-mono);font-size:12px}
+svg .tl{font-family:var(--f-mono);font-size:11.5px;letter-spacing:.1em;fill:var(--muted)}
+svg .h{fill:var(--host-bg);stroke:var(--host);stroke-width:1.2}
+svg .b{fill:var(--board-bg);stroke:var(--board);stroke-width:1.2}
+svg .w{fill:var(--wire-bg);stroke:var(--wire);stroke-width:1.2}
+svg .n{fill:var(--surface);stroke:var(--line);stroke-width:1.2}
+svg .bandh{fill:none;stroke:var(--host);stroke-width:1;stroke-dasharray:5 5;opacity:.7}
+svg .bandb{fill:none;stroke:var(--board);stroke-width:1;stroke-dasharray:5 5;opacity:.7}
+svg .ar{stroke:var(--muted);stroke-width:1.5;fill:none}
+svg .arw{stroke:var(--wire);stroke-width:1.6;fill:none}
+svg .arr{stroke:var(--muted);stroke-width:1.3;fill:none;stroke-dasharray:5 4}
+svg .life{stroke:var(--line);stroke-width:1.5;stroke-dasharray:4 5}
+svg .dot{fill:var(--wire)}
+svg .mk{fill:var(--muted)} svg .mkw{fill:var(--wire)}
+svg .ldr{stroke:var(--muted);stroke-width:.8;stroke-dasharray:3 3;fill:none}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.cols>*{min-width:0}
+.note{font-size:14px;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+.tbl{overflow-x:auto}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:var(--f-mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+td code{white-space:nowrap}
+.matrix td,.matrix th{text-align:center}
+.matrix td:first-child,.matrix th:first-child{text-align:left}
+.chip{display:inline-block;font-family:var(--f-mono);font-size:11.5px;padding:2px 8px;border-radius:999px;border:1px solid}
+.chip.run{color:var(--board);border-color:var(--board);background:var(--board-bg)}
+.chip.skip{color:var(--muted);border-color:var(--line)}
+.chip.gate{color:var(--wire);border-color:var(--wire);background:var(--wire-bg)}
+.chain{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
+.link{flex:1 1 150px;min-width:0;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--bg);display:grid;gap:4px;align-content:start}
+.link .k{font-family:var(--f-mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--wire)}
+.link b{font-family:var(--f-display);font-size:19px;font-weight:600}
+.link span{font-size:13px;color:var(--muted)}
+.later{font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+pre.tx{margin:0;font-family:var(--f-mono);font-size:12.5px;line-height:1.55;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px;overflow-x:auto;white-space:pre}
+pre.tx .s{color:var(--wire)} pre.tx .r{color:var(--board)} pre.tx .c{color:var(--muted)} pre.tx .p{color:var(--ok)} pre.tx .f{color:var(--bad)}
+.panel{display:grid;gap:8px}
+.panel h3 small{font-family:var(--f-body);font-weight:400;font-size:14px;color:var(--muted);margin-left:6px}
+.dec{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.card{border:1px solid var(--line);border-radius:10px;padding:16px;display:grid;gap:8px;align-content:start;background:var(--bg)}
+.card .no{font-family:var(--f-mono);font-size:12px;color:var(--wire)}
+.card h3{font-size:21px}
+.card dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:14px}
+.card dt{font-family:var(--f-mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding-top:2px}
+.card dd{margin:0}
+footer{color:var(--muted);font-size:13px;padding-top:8px}
+@media (max-width:560px){h2{font-size:26px}.lede{font-size:16px}}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <div class="eyebrow">SOAR avionics · hardware test framework · submodule</div>
+  <h1>soar-test</h1>
+  <p class="lede">Tests live in the test firmware and describe themselves. Each chip on the board is one row in a device table. A Python runner on your PC asks the board what it can test, runs every test on every chip, checks the results, and logs every line on the UART. You can also type the same commands in a terminal.</p>
+  <div class="facts">
+    <div class="fact"><b>10</b><span>generic tests, run on every chip</span></div>
+    <div class="fact"><b>1</b><span>file describes your hardware</span></div>
+    <div class="fact"><b>0</b><span>lines of host code per new test</span></div>
+    <div class="fact"><b>7</b><span>line tags in the wire protocol</span></div>
+    <div class="fact"><b>2</b><span>simulators, so no board needed</span></div>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--host-bg);border-color:var(--host)"></i>runs on your PC</span>
+    <span><i style="background:var(--wire-bg);border-color:var(--wire)"></i>the debug UART link</span>
+    <span><i style="background:var(--board-bg);border-color:var(--board)"></i>runs on the SOAR board</span>
+    <span><i style="background:var(--surface);border-color:var(--line)"></i>files and outputs</span>
+  </div>
+</header>
+
+<nav class="idx" aria-label="Sections">
+  <ol>
+    <li><a href="#overview"><span class="n">1</span>Overview</a></li>
+    <li><a href="#run"><span class="n">2</span>How a run works</a></li>
+    <li><a href="#hardware"><span class="n">3</span>Hardware &amp; drivers</a></li>
+    <li><a href="#inputs"><span class="n">4</span>Inputs &amp; config</a></li>
+    <li><a href="#protocol"><span class="n">5</span>Protocol &amp; front ends</a></li>
+    <li><a href="#decisions"><span class="n">6</span>Design decisions</a></li>
+    <li><a href="#files"><span class="n">7</span>Files</a></li>
+    <li><a href="#commands"><span class="n">8</span>Commands</a></li>
+  </ol>
+</nav>
+
+<!-- ============================== 1 OVERVIEW ============================== -->
+<section class="plate" id="overview">
+  <div class="plate-head">
+    <div class="eyebrow">Plate 1 · whole system</div>
+    <h2>Everything on one page</h2>
+    <p>The PC side never contains test logic, and the board side never contains PC logic. They only share the line protocol on the debug UART, so either side can be replaced: a terminal instead of the runner, or a simulator instead of the board.</p>
+  </div>
+  <div class="fig">
+    <svg viewBox="0 0 960 650" role="img" aria-labelledby="f1t f1d">
+      <title id="f1t">soar-test architecture</title>
+      <desc id="f1d">PC side: you, soartest.yaml, CLI flags and hil hooks feed sts term and the sts runner, which write test reports. Both talk through the transport (serial, Python sim or C sim), which logs every line to debug_log. Board side: the sts shell looks up tests in the registry, generic tests use the device tables, one-off tests use driver hooks, both call SOAR drivers which talk to the ICs.</desc>
+      <defs>
+        <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="mk"/></marker>
+        <marker id="a1w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="mkw"/></marker>
+      </defs>
+      <!-- host band -->
+      <rect x="10" y="10" width="940" height="252" rx="14" class="bandh"/>
+      <text x="30" y="38" class="tl">YOUR PC · WINDOWS / LINUX · PYTHON 3.9+</text>
+      <!-- row 1 -->
+      <rect x="30" y="56" width="180" height="62" rx="8" class="h"/>
+      <text x="120" y="82" text-anchor="middle" class="tt">You</text>
+      <text x="120" y="102" text-anchor="middle" class="ts">commands · profiles</text>
+      <rect x="225" y="56" width="150" height="62" rx="8" class="n"/>
+      <text x="300" y="82" text-anchor="middle" class="tt">soartest.yaml</text>
+      <text x="300" y="102" text-anchor="middle" class="ts">suites · profiles · overrides</text>
+      <rect x="390" y="56" width="150" height="62" rx="8" class="n"/>
+      <text x="465" y="82" text-anchor="middle" class="tt">CLI flags</text>
+      <text x="465" y="102" text-anchor="middle" class="ts">--port --set --expect -p</text>
+      <rect x="555" y="56" width="140" height="62" rx="8" class="n"/>
+      <text x="625" y="82" text-anchor="middle" class="tt">hil/*.py</text>
+      <text x="625" y="102" text-anchor="middle" class="ts">hooks · scenarios</text>
+      <!-- outputs -->
+      <rect x="720" y="56" width="210" height="62" rx="8" class="n"/>
+      <text x="825" y="82" text-anchor="middle" class="tt">test-reports/</text>
+      <text x="825" y="102" text-anchor="middle" class="ts">JUnit XML · last_run.json</text>
+      <rect x="720" y="156" width="210" height="78" rx="8" class="n"/>
+      <text x="825" y="182" text-anchor="middle" class="tt">debug_log/</text>
+      <text x="825" y="202" text-anchor="middle" class="ts">every line, timestamped</text>
+      <text x="825" y="220" text-anchor="middle" class="tm" style="fill:var(--wire)">&gt; sent   &lt; received   # note</text>
+      <!-- row 2 -->
+      <rect x="30" y="156" width="180" height="78" rx="8" class="h"/>
+      <text x="120" y="182" text-anchor="middle" class="tt">sts term</text>
+      <text x="120" y="202" text-anchor="middle" class="ts">a Termite you can script</text>
+      <text x="120" y="220" text-anchor="middle" class="ts">human mode</text>
+      <rect x="225" y="156" width="470" height="78" rx="8" class="h"/>
+      <text x="460" y="182" text-anchor="middle" class="tt">sts run · sts list</text>
+      <text x="460" y="202" text-anchor="middle" class="ts">config → discover → expand per device → run → judge</text>
+      <text x="460" y="220" text-anchor="middle" class="ts">pytest plugin · host hooks · expectation checker</text>
+      <!-- arrows row1 -> row2 -->
+      <line x1="120" y1="118" x2="120" y2="152" class="ar" marker-end="url(#a1)"/>
+      <line x1="300" y1="118" x2="300" y2="152" class="ar" marker-end="url(#a1)"/>
+      <line x1="465" y1="118" x2="465" y2="152" class="ar" marker-end="url(#a1)"/>
+      <line x1="625" y1="118" x2="625" y2="152" class="ar" marker-end="url(#a1)"/>
+      <path d="M695 176 H707 V87 H716" class="ar" marker-end="url(#a1)"/>
+      <!-- transport -->
+      <rect x="30" y="284" width="900" height="56" rx="8" class="w"/>
+      <text x="480" y="307" text-anchor="middle" class="tt">Transport · debug UART</text>
+      <text x="480" y="327" text-anchor="middle" class="ts">serial: ST-Link VCP, 115200 8N1, auto-detected  ·  sim: Python board  ·  sim-c: the real C firmware built for your PC</text>
+      <line x1="120" y1="234" x2="120" y2="280" class="arw" marker-end="url(#a1w)"/>
+      <line x1="460" y1="234" x2="460" y2="280" class="arw" marker-end="url(#a1w)"/>
+      <line x1="825" y1="284" x2="825" y2="238" class="arw" marker-end="url(#a1w)"/>
+      <!-- board band -->
+      <rect x="10" y="364" width="940" height="276" rx="14" class="bandb"/>
+      <text x="30" y="390" class="tl">SOAR BOARD · TEST FIRMWARE (FLIGHT BUILDS NEVER LINK THIS)</text>
+      <!-- board row 1 -->
+      <rect x="30" y="410" width="210" height="70" rx="8" class="b"/>
+      <text x="135" y="436" text-anchor="middle" class="tt">sts shell</text>
+      <text x="135" y="455" text-anchor="middle" class="ts">"sts …" → @-tagged JSON</text>
+      <text x="135" y="471" text-anchor="middle" class="ts">typed → text + verdict</text>
+      <rect x="262" y="410" width="200" height="70" rx="8" class="b"/>
+      <text x="362" y="436" text-anchor="middle" class="tt">Test registry</text>
+      <text x="362" y="455" text-anchor="middle" class="ts">STS_TEST blocks, found</text>
+      <text x="362" y="471" text-anchor="middle" class="ts">via a linker section</text>
+      <rect x="484" y="410" width="210" height="70" rx="8" class="b"/>
+      <text x="589" y="436" text-anchor="middle" class="tt">Generic tests</text>
+      <text x="589" y="455" text-anchor="middle" class="ts">sensor.*  ·  flash.*</text>
+      <text x="589" y="471" text-anchor="middle" class="ts">run once per device row</text>
+      <rect x="716" y="410" width="214" height="70" rx="8" class="b"/>
+      <text x="823" y="436" text-anchor="middle" class="tt">One-off tests</text>
+      <text x="823" y="455" text-anchor="middle" class="ts">uart · can · gps · radio · sys</text>
+      <text x="823" y="471" text-anchor="middle" class="ts">+ your own (pyro …)</text>
+      <line x1="135" y1="340" x2="135" y2="406" class="arw" marker-end="url(#a1w)"/>
+      <line x1="240" y1="445" x2="258" y2="445" class="ar" marker-end="url(#a1)"/>
+      <line x1="462" y1="445" x2="480" y2="445" class="ar" marker-end="url(#a1)"/>
+      <path d="M362 410 V400 H823 V406" class="ar" marker-end="url(#a1)"/>
+      <!-- board row 2 -->
+      <rect x="30" y="510" width="210" height="76" rx="8" class="n"/>
+      <text x="135" y="536" text-anchor="middle" class="tt">ICs on the board</text>
+      <text x="135" y="555" text-anchor="middle" class="ts">IMU · baro · high-g · mag</text>
+      <text x="135" y="571" text-anchor="middle" class="ts">radio · NOR flash · CAN</text>
+      <rect x="262" y="510" width="200" height="76" rx="8" class="b"/>
+      <text x="362" y="536" text-anchor="middle" class="tt">SOAR drivers</text>
+      <text x="362" y="555" text-anchor="middle" class="ts">your existing HAL code,</text>
+      <text x="362" y="571" text-anchor="middle" class="ts">unchanged</text>
+      <rect x="484" y="510" width="210" height="76" rx="8" class="b"/>
+      <text x="589" y="536" text-anchor="middle" class="tt">Device tables</text>
+      <text x="589" y="555" text-anchor="middle" class="ts">STS_SENSORS · STS_FLASHES</text>
+      <text x="589" y="571" text-anchor="middle" class="ts">in sts_board.c</text>
+      <rect x="716" y="510" width="214" height="76" rx="8" class="b"/>
+      <text x="823" y="536" text-anchor="middle" class="tt">Driver hooks</text>
+      <text x="823" y="555" text-anchor="middle" class="ts">sts_drivers.h</text>
+      <text x="823" y="571" text-anchor="middle" class="ts">missing → weak stub → SKIP</text>
+      <line x1="589" y1="480" x2="589" y2="506" class="ar" marker-end="url(#a1)"/>
+      <line x1="823" y1="480" x2="823" y2="506" class="ar" marker-end="url(#a1)"/>
+      <line x1="484" y1="548" x2="466" y2="548" class="ar" marker-end="url(#a1)"/>
+      <path d="M823 586 V610 H362 V590" class="ar" marker-end="url(#a1)"/>
+      <line x1="262" y1="548" x2="244" y2="548" class="ar" marker-end="url(#a1)"/>
+    </svg>
+  </div>
+  <p class="note">The USB-CAN adapter is the one piece of external equipment. Host hooks (<code>can.tx</code>, <code>can.rx</code>) drive it through python-can while the board test is running.</p>
+</section>
+
+<!-- ============================== 2 RUN ============================== -->
+<section class="plate" id="run">
+  <div class="plate-head">
+    <div class="eyebrow">Plate 2 · one <code>sts run</code>, start to finish</div>
+    <h2>How a run works</h2>
+    <p>The runner starts with no list of tests. It asks the board, expands each generic test into one case per chip, applies your config, and runs each case. Every line on the wire also goes into <code>debug_log/</code>.</p>
+  </div>
+  <div class="fig">
+    <svg viewBox="0 0 960 700" role="img" aria-labelledby="f2t f2d">
+      <title id="f2t">Sequence of one sts run</title>
+      <desc id="f2d">You start sts run. The runner loads config, sends sts hello and sts list, receives H, T, D and E lines, expands cases, then for each case sends sts run with dev and args, the board calls the test and drivers, returns V and R lines, and the runner judges expectations and writes reports.</desc>
+      <defs>
+        <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="mk"/></marker>
+        <marker id="a2w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="mkw"/></marker>
+      </defs>
+      <!-- heads -->
+      <rect x="20" y="16" width="120" height="44" rx="8" class="h"/><text x="80" y="43" text-anchor="middle" class="tt">You</text>
+      <rect x="195" y="16" width="150" height="44" rx="8" class="h"/><text x="270" y="43" text-anchor="middle" class="tt">Runner</text>
+      <rect x="405" y="16" width="130" height="44" rx="8" class="w"/><text x="470" y="35" text-anchor="middle" class="tt">Transport</text><text x="470" y="52" text-anchor="middle" class="ts">logs each line</text>
+      <rect x="595" y="16" width="150" height="44" rx="8" class="b"/><text x="670" y="43" text-anchor="middle" class="tt">Board shell</text>
+      <rect x="800" y="16" width="140" height="44" rx="8" class="b"/><text x="870" y="35" text-anchor="middle" class="tt">Test + drivers</text><text x="870" y="52" text-anchor="middle" class="ts">sts_sensor.c → chip</text>
+      <line x1="80" y1="60" x2="80" y2="680" class="life"/>
+      <line x1="270" y1="60" x2="270" y2="680" class="life"/>
+      <line x1="470" y1="60" x2="470" y2="680" class="life"/>
+      <line x1="670" y1="60" x2="670" y2="680" class="life"/>
+      <line x1="870" y1="60" x2="870" y2="680" class="life"/>
+      <!-- 1 -->
+      <text x="92" y="90" class="tm">./sts run -p smoke</text>
+      <line x1="80" y1="100" x2="266" y2="100" class="ar" marker-end="url(#a2)"/>
+      <!-- note config -->
+      <rect x="150" y="116" width="240" height="40" rx="6" class="n"/>
+      <text x="270" y="133" text-anchor="middle" class="ts">load soartest.yaml + profile + flags</text>
+      <text x="270" y="149" text-anchor="middle" class="ts">open debug_log/…_run_COM5.log</text>
+      <!-- hello -->
+      <text x="284" y="180" class="tm" style="fill:var(--wire)">&gt; sts hello</text>
+      <line x1="270" y1="190" x2="666" y2="190" class="arw" marker-end="url(#a2w)"/><circle cx="470" cy="190" r="4" class="dot"/>
+      <text x="656" y="214" text-anchor="end" class="tm" style="fill:var(--board)">&lt; @H {proto, fw, board, n}</text>
+      <line x1="670" y1="224" x2="274" y2="224" class="arr" marker-end="url(#a2)"/><circle cx="470" cy="224" r="4" class="dot"/>
+      <!-- list -->
+      <text x="284" y="256" class="tm" style="fill:var(--wire)">&gt; sts list</text>
+      <line x1="270" y1="266" x2="666" y2="266" class="arw" marker-end="url(#a2w)"/><circle cx="470" cy="266" r="4" class="dot"/>
+      <text x="656" y="290" text-anchor="end" class="tm" style="fill:var(--board)">&lt; @T ×19   @D ×6   @E {n, nd}</text>
+      <line x1="670" y1="300" x2="274" y2="300" class="arr" marker-end="url(#a2)"/><circle cx="470" cy="300" r="4" class="dot"/>
+      <!-- note expand -->
+      <rect x="130" y="318" width="290" height="56" rx="6" class="n"/>
+      <text x="275" y="337" text-anchor="middle" class="ts">expand: sensor.read → [imu] [baro] …</text>
+      <text x="275" y="353" text-anchor="middle" class="ts">apply overrides · gate destructive</text>
+      <text x="275" y="369" text-anchor="middle" class="ts">start before-hooks (CAN listener …)</text>
+      <!-- run -->
+      <text x="284" y="398" class="tm" style="fill:var(--wire)">&gt; sts run sensor.read dev=baro samples=16</text>
+      <line x1="270" y1="408" x2="666" y2="408" class="arw" marker-end="url(#a2w)"/><circle cx="470" cy="408" r="4" class="dot"/>
+      <text x="684" y="434" class="ts">find test + row "baro"</text>
+      <line x1="670" y1="444" x2="866" y2="444" class="ar" marker-end="url(#a2)"/>
+      <text x="856" y="470" text-anchor="end" class="ts">sample() ×16 → means</text>
+      <line x1="870" y1="480" x2="674" y2="480" class="arr" marker-end="url(#a2)"/>
+      <text x="656" y="506" text-anchor="end" class="tm" style="fill:var(--board)">&lt; @V pressure_pa  &lt; @V temp_c  &lt; @R PASS</text>
+      <line x1="670" y1="516" x2="274" y2="516" class="arr" marker-end="url(#a2)"/><circle cx="470" cy="516" r="4" class="dot"/>
+      <!-- note judge -->
+      <rect x="120" y="534" width="310" height="56" rx="6" class="n"/>
+      <text x="275" y="553" text-anchor="middle" class="ts">judge: firmware expect + device expect</text>
+      <text x="275" y="569" text-anchor="middle" class="ts">+ yaml overrides + --expect → pass / fail</text>
+      <text x="275" y="585" text-anchor="middle" class="ts">after-hooks · next case …</text>
+      <!-- report -->
+      <text x="258" y="618" text-anchor="end" class="ts">summary · JUnit · last_run.json</text>
+      <line x1="270" y1="628" x2="84" y2="628" class="arr" marker-end="url(#a2)"/>
+      <text x="482" y="660" class="ts" style="fill:var(--wire)">● = written to debug_log/ with a millisecond timestamp</text>
+    </svg>
+  </div>
+  <div class="cols">
+    <p class="note"><b>Timeouts.</b> Each test declares its own timeout. The host waits that long plus 1 s for <code>@R</code>, otherwise it marks the test <b>TIMEOUT</b>. Late output is thrown away before the next command so it can't be mistaken for that command's result.</p>
+    <p class="note"><b>Integrity.</b> <code>@E</code> carries both the test count and the device count. A dropped line on a noisy UART shows up as an error during discovery instead of a test that silently never runs.</p>
+  </div>
+</section>
+
+<!-- ============================== 3 HARDWARE ============================== -->
+<section class="plate" id="hardware">
+  <div class="plate-head">
+    <div class="eyebrow">Plate 3 · describing the board</div>
+    <h2>Hardware, device tables and drivers</h2>
+    <p>Tests are written once against a small interface. <code>sts_board.c</code> fills that interface in with one row per chip. Adding a sensor means adding a row, and it gets every generic test automatically.</p>
+  </div>
+
+  <div class="cols">
+    <div class="panel">
+      <h3>A row in <code>STS_SENSORS</code></h3>
+<pre class="tx"><span class="c">// sts_board.c</span>
+{ .name = <span class="s">"imu"</span>, .part = <span class="s">"LSM6DSO"</span>,
+  .reg_read  = imu_rr,  .reg_write = imu_rw,
+  .id_reg    = 0x0F,    .id_value  = 0x6C,   <span class="c">// whoami</span>
+  .write_reg = 0x10,                        <span class="c">// write</span>
+  .sample    = imu_sample,                  <span class="c">// read</span>
+  .channels  = <span class="s">"ax,ay,az,acc_norm,gyro_norm"</span>,
+  .expect    = <span class="s">"acc_norm in [9.0,10.6]; gyro_norm&lt;0.15"</span> },</pre>
+    </div>
+    <div class="panel">
+      <h3>A row in <code>STS_FLASHES</code></h3>
+<pre class="tx">{ .name = <span class="s">"nor"</span>, .part = <span class="s">"W25Q128JV"</span>,
+  .jedec     = 0xEF4018,                    <span class="c">// flash.id</span>
+  .sector    = 4096,
+  .test_addr = 0xFF0000,  <span class="c">// scratch: tests may erase</span>
+  .read_id = nor_id, .read  = nor_read,
+  .write   = nor_write, .erase = nor_erase },</pre>
+      <p class="note">Any field left as NULL or 0 makes only the tests that need it report SKIP. A radio with no <code>sample</code> still gets whoami, reg and write.</p>
+    </div>
+  </div>
+
+  <h3>Rows × tests = cases</h3>
+  <div class="tbl">
+    <table class="matrix">
+      <thead><tr><th>Generic test</th><th>imu</th><th>baro</th><th>highg</th><th>mag</th><th>radio</th><th>nor</th></tr></thead>
+      <tbody>
+        <tr><td><code>sensor.whoami</code></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td>–</td></tr>
+        <tr><td><code>sensor.read</code></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td><span class="chip skip">skip · no sample</span></td><td>–</td></tr>
+        <tr><td><code>sensor.reg</code></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td>–</td></tr>
+        <tr><td><code>sensor.write</code></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td><span class="chip run">runs</span></td><td>–</td></tr>
+        <tr><td><code>flash.id</code> · <code>flash.read</code></td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td><span class="chip run">runs</span></td></tr>
+        <tr><td><code>flash.erase</code> · <code>write</code> · <code>rw</code></td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td><span class="chip gate">gated · destructive</span></td></tr>
+        <tr><td><code>flash.speed</code></td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td><span class="chip gate">gated · destructive, slow</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">Each cell is one case, named <code>test[device]</code>, e.g. <code>sensor.read[baro]</code>. Reports, overrides and selection all work at that level.</p>
+
+  <h3>From a test down to the chip</h3>
+  <div class="fig">
+    <svg viewBox="0 0 960 520" role="img" aria-labelledby="f3t f3d">
+      <title id="f3t">Driver call stack</title>
+      <desc id="f3d">sensor.read calls the sample function pointer from the table row, which is imu_sample in sts_board.c, which calls the SOAR driver lsm6dso_read_si, which uses the STM32 HAL SPI, which talks to the LSM6DSO. Annotations show where SKIP and ERROR come from.</desc>
+      <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="mk"/></marker></defs>
+      <g>
+        <rect x="40" y="16" width="330" height="58" rx="8" class="b"/>
+        <text x="205" y="40" text-anchor="middle" class="tt">sensor.read</text>
+        <text x="205" y="60" text-anchor="middle" class="ts">sts_sensor.c · written once, in the submodule</text>
+        <rect x="40" y="100" width="330" height="58" rx="8" class="b"/>
+        <text x="205" y="124" text-anchor="middle" class="tm">sts_sensor(ctx)-&gt;sample(out)</text>
+        <text x="205" y="144" text-anchor="middle" class="ts">function pointer from the table row</text>
+        <rect x="40" y="184" width="330" height="58" rx="8" class="b"/>
+        <text x="205" y="208" text-anchor="middle" class="tm">imu_sample()</text>
+        <text x="205" y="228" text-anchor="middle" class="ts">sts_board.c · your 5-line wrapper</text>
+        <rect x="40" y="268" width="330" height="58" rx="8" class="b"/>
+        <text x="205" y="292" text-anchor="middle" class="tm">lsm6dso_read_si()</text>
+        <text x="205" y="312" text-anchor="middle" class="ts">SOAR driver · unchanged from flight</text>
+        <rect x="40" y="352" width="330" height="58" rx="8" class="b"/>
+        <text x="205" y="376" text-anchor="middle" class="tm">HAL_SPI_TransmitReceive()</text>
+        <text x="205" y="396" text-anchor="middle" class="ts">STM32 HAL</text>
+        <rect x="40" y="436" width="330" height="58" rx="8" class="n"/>
+        <text x="205" y="460" text-anchor="middle" class="tt">LSM6DSO</text>
+        <text x="205" y="480" text-anchor="middle" class="ts">the chip on the board</text>
+        <line x1="205" y1="74" x2="205" y2="96" class="ar" marker-end="url(#a3)"/>
+        <line x1="205" y1="158" x2="205" y2="180" class="ar" marker-end="url(#a3)"/>
+        <line x1="205" y1="242" x2="205" y2="264" class="ar" marker-end="url(#a3)"/>
+        <line x1="205" y1="326" x2="205" y2="348" class="ar" marker-end="url(#a3)"/>
+        <line x1="205" y1="410" x2="205" y2="432" class="ar" marker-end="url(#a3)"/>
+      </g>
+      <g>
+        <path d="M370 45 H420" class="ldr"/>
+        <text x="430" y="40" class="ts" style="fill:var(--ink)">Averages N samples per channel. Reports each mean with <tspan class="tm">@V</tspan>.</text>
+        <text x="430" y="58" class="ts">Checks the row's <tspan class="tm">expect</tspan>: board judges for humans, host for the runner.</text>
+        <path d="M370 129 H420" class="ldr"/>
+        <text x="430" y="124" class="ts" style="fill:var(--ink)">Pointer is NULL → <tspan style="fill:var(--muted);font-weight:700">SKIP</tspan> "sample not set in STS_SENSORS".</text>
+        <text x="430" y="142" class="ts">No crash, no link error, so one firmware covers every board revision.</text>
+        <path d="M370 213 H420" class="ldr"/>
+        <text x="430" y="208" class="ts" style="fill:var(--ink)">Converts units and fills derived channels like <tspan class="tm">acc_norm</tspan>,</text>
+        <text x="430" y="226" class="ts">so the expected value can be a simple range.</text>
+        <path d="M370 297 H420" class="ldr"/>
+        <text x="430" y="292" class="ts" style="fill:var(--ink)">Returns &lt;0 → <tspan style="fill:var(--bad);font-weight:700">ERROR</tspan> with <tspan class="tm">err</tspan> code and the failing call.</text>
+        <text x="430" y="310" class="ts">Returns STS_ENOTIMPL → SKIP "driver not bound".</text>
+        <path d="M370 381 H420" class="ldr"/>
+        <text x="430" y="376" class="ts" style="fill:var(--ink)">Same bus code as flight, so a pass means the real path works,</text>
+        <text x="430" y="394" class="ts">not a test-only re-implementation.</text>
+        <path d="M370 465 H420" class="ldr"/>
+        <text x="430" y="460" class="ts" style="fill:var(--ink)">One-off tests take the same route through <tspan class="tm">sts_drivers.h</tspan> hooks</text>
+        <text x="430" y="478" class="ts">(<tspan class="tm">drv_can_tx</tspan>, <tspan class="tm">drv_gps_count_nmea</tspan> …). Missing hook → weak stub → SKIP.</text>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<!-- ============================== 4 INPUTS ============================== -->
+<section class="plate" id="inputs">
+  <div class="plate-head">
+    <div class="eyebrow">Plate 4 · what decides a case</div>
+    <h2>Inputs and configuration</h2>
+    <p>A case gets its inputs and expected outputs in layers. Defaults come from the firmware, so the board is always runnable on its own. Each layer to the right can override the ones before it without a reflash.</p>
+  </div>
+  <div class="chain">
+    <div class="link"><span class="k">1 · firmware</span><b>STS_TEST defaults</b><span><code>samples:u32=8</code>, <code>expect "id_match==1"</code>, timeout, flags</span></div>
+    <div class="link"><span class="k">2 · firmware</span><b>Device row</b><span>the row's <code>expect</code>, <code>test_addr</code>, <code>id_value</code> …</span></div>
+    <div class="link"><span class="k">3 · yaml</span><b>suites</b><span>include / exclude patterns, destructive · slow · manual gates</span></div>
+    <div class="link"><span class="k">4 · yaml</span><b>profile <code>-p</code></b><span>replaces <code>suites</code>: smoke, sensors, bench, flight-ready</span></div>
+    <div class="link"><span class="k">5 · yaml</span><b>overrides</b><span><code>args</code>, <code>expect</code> (replace), <code>expect+</code> (add)</span></div>
+    <div class="link"><span class="k">6 · command line</span><b>flags</b><span><code>--set</code> <code>--expect</code> <code>--destructive</code> <code>--port</code> patterns</span></div>
+  </div>
+  <p class="later">later wins →</p>
+
+  <div class="cols">
+    <div class="panel">
+      <h3>Pattern targets</h3>
+      <div class="tbl"><table>
+        <thead><tr><th>Pattern</th><th>Matches</th></tr></thead>
+        <tbody>
+          <tr><td><code>sensor</code></td><td>every sensor test on every sensor</td></tr>
+          <tr><td><code>sensor.read</code></td><td>that test on every sensor</td></tr>
+          <tr><td><code>imu</code></td><td>every test on the IMU</td></tr>
+          <tr><td><code>sensor.read[baro]</code></td><td>exactly one case</td></tr>
+          <tr><td><code>*.whoami</code>, <code>flash.*</code></td><td>globs over all of the above</td></tr>
+        </tbody>
+      </table></div>
+      <p class="note">The same patterns work in <code>include</code>, <code>exclude</code>, <code>overrides</code> keys and on the command line.</p>
+    </div>
+    <div class="panel">
+      <h3>Example <code>soartest.yaml</code></h3>
+<pre class="tx">target: { port: auto, baud: 115200 }
+profiles:
+  smoke: { include: [<span class="s">"sensor.whoami"</span>, <span class="s">"flash.id"</span>, <span class="s">"sys.*"</span>] }
+overrides:
+  sensor.read:       { args: { samples: 16 } }
+  sensor.read[baro]: { expect+: <span class="s">"pressure_pa in [85000,92000]"</span> }
+  nor:               { args: { addr: 0xF00000 } }
+debug_log: debug_log        <span class="c"># false = off</span></pre>
+    </div>
+  </div>
+
+  <h3>Expected-output language</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>Form</th><th>Example</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>compare</td><td><code>id==0x6C</code> <code>heap_free&gt;=4096</code></td><td><code>== != &lt; &lt;= &gt; &gt;=</code>, hex or decimal</td></tr>
+      <tr><td>range</td><td><code>pressure_pa in [30000,110000]</code></td><td>inclusive</td></tr>
+      <tr><td>set</td><td><code>id in {0x6C,0x47}</code></td><td>any of</td></tr>
+      <tr><td>text</td><td><code>sw~^ROM</code></td><td>regex on the host, substring on the board</td></tr>
+      <tr><td>status</td><td><code>status==SKIP</code></td><td>to test a failure path on purpose</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">Separate clauses with <code>;</code>. A key the board never reported counts as a failure, so typos can't pass silently.</p>
+</section>
+
+<!-- ============================== 5 PROTOCOL ============================== -->
+<section class="plate" id="protocol">
+  <div class="plate-head">
+    <div class="eyebrow">Plate 5 · one firmware, two audiences</div>
+    <h2>Wire protocol and the two front ends</h2>
+    <p>Lines are plain text at 115200 8N1 and end in CR, LF or CRLF. A line that starts with <code>sts </code> gets machine output. Any other line is treated as a person typing, and the board prints readable text and gives the verdict itself. Firmware logs can share the UART, because the runner ignores every line without an <code>@</code> tag.</p>
+  </div>
+  <div class="cols">
+    <div class="panel">
+      <h3>Human <small>sts term · Termite · PuTTY</small></h3>
+<pre class="tx"><span class="s">&gt; run sensor.read dev=baro</span>
+<span class="r">&lt; sensor.read[baro] ........... </span><span class="p">PASS</span><span class="r">  (12 ms)</span>
+<span class="r">&lt;     pressure_pa    = 88407.7161</span>
+<span class="r">&lt;     temp_c         = 22.5340</span>
+<span class="s">&gt; run mag</span>
+<span class="r">&lt; sensor.whoami[mag] .......... </span><span class="f">FAIL</span><span class="r">  (1 ms)</span>
+<span class="r">&lt;     id             = 0     x expected ==1</span>
+<span class="r">&lt; ---- 3 passed, 1 failed, 0 skipped, 0 gated ----</span></pre>
+      <p class="note">Commands: <code>help</code>, <code>devices</code>, <code>list [suite]</code>, <code>help &lt;test&gt;</code>, <code>run &lt;test|device|suite|all&gt; [dev=…] [k=v] [force=1]</code>.</p>
+    </div>
+    <div class="panel">
+      <h3>Machine <small>sts run · sts list</small></h3>
+<pre class="tx"><span class="s">&gt; sts run sensor.read dev=baro samples=16</span>
+<span class="r">&lt; @V {"k":"pressure_pa","v":88407.7161}</span>
+<span class="r">&lt; @V {"k":"temp_c","v":22.534}</span>
+<span class="r">&lt; @R {"name":"sensor.read","dev":"baro",</span>
+<span class="r">      "status":"PASS","ms":12,"msg":""}</span></pre>
+      <p class="note">The board only measures. The host applies the expectations, including your yaml overrides, then writes JUnit and <code>last_run.json</code>.</p>
+    </div>
+  </div>
+  <div class="tbl"><table>
+    <thead><tr><th>Tag</th><th>Sent when</th><th>Payload</th></tr></thead>
+    <tbody>
+      <tr><td><code>@H</code></td><td><code>sts hello</code></td><td><code>proto, fw, board, n</code></td></tr>
+      <tr><td><code>@T</code></td><td><code>sts list</code>, once per test</td><td><code>name, args, expect, help, class, timeout, flags</code></td></tr>
+      <tr><td><code>@D</code></td><td><code>sts list</code>, once per device row</td><td><code>class, name, part, expect</code></td></tr>
+      <tr><td><code>@E</code></td><td>end of list</td><td><code>n, nd</code> (counts, to catch dropped lines)</td></tr>
+      <tr><td><code>@V</code></td><td>during a run</td><td><code>k, v</code>: one measured value</td></tr>
+      <tr><td><code>@L</code></td><td>during a run</td><td><code>m</code>: a log message</td></tr>
+      <tr><td><code>@R</code></td><td>end of a run</td><td><code>name, dev, status, ms, msg</code>; status is PASS, FAIL, SKIP or ERROR</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">Flags bitfield: 1 destructive · 2 slow · 4 manual · 8 needs host hook · 16 also check the device's <code>expect</code>.</p>
+</section>
+
+<!-- ============================== 6 DECISIONS ============================== -->
+<section class="plate" id="decisions">
+  <div class="plate-head">
+    <div class="eyebrow">Plate 6 · why it is built this way</div>
+    <h2>Design decisions</h2>
+    <p>Each choice, the problem it solves, and what it costs.</p>
+  </div>
+  <div class="dec">
+    <article class="card"><span class="no">D1</span><h3>Tests describe themselves</h3><dl>
+      <dt>What</dt><dd><code>STS_TEST</code> puts a descriptor (inputs, defaults, expected values, timeout, flags) in a linker section. The host discovers tests with <code>sts list</code>.</dd>
+      <dt>Why</dt><dd>One source of truth. New tests need no host code and no registration table.</dd>
+      <dt>Cost</dt><dd>A six-line snippet in the linker script.</dd></dl></article>
+    <article class="card"><span class="no">D2</span><h3>Device tables, generic tests</h3><dl>
+      <dt>What</dt><dd>Chips are rows in <code>STS_SENSORS</code> / <code>STS_FLASHES</code>. <code>sensor.*</code> and <code>flash.*</code> run on every row.</dd>
+      <dt>Why</dt><dd>A new chip is a row, not a test file. Names stay general and easy to remember.</dd>
+      <dt>Cost</dt><dd>A chip-specific check, like a self-test register, is a one-off test.</dd></dl></article>
+    <article class="card"><span class="no">D3</span><h3>Board measures, host judges</h3><dl>
+      <dt>What</dt><dd>In machine mode the board reports raw values. The host applies <code>expect</code> plus overrides.</dd>
+      <dt>Why</dt><dd>Limits change per site without a reflash (a Calgary bench reads about 88 kPa, not 101). Every value is recorded, even when the test passes.</dd>
+      <dt>Cost</dt><dd>The terminal uses firmware limits only.</dd></dl></article>
+    <article class="card"><span class="no">D4</span><h3>Two front ends, one firmware</h3><dl>
+      <dt>What</dt><dd>A <code>sts </code> prefix means JSON. Anything else gets readable text, and the board gives the verdict itself.</dd>
+      <dt>Why</dt><dd>Bench debugging in a terminal and CI exercise the same test code, and the bench needs no Python.</dd>
+      <dt>Cost</dt><dd>The expectation checker exists twice (C and Python). The board version is simplified.</dd></dl></article>
+    <article class="card"><span class="no">D5</span><h3>Tagged, line-based protocol</h3><dl>
+      <dt>What</dt><dd><code>@X {json}</code> lines. Everything else on the UART is ignored by the runner.</dd>
+      <dt>Why</dt><dd>Shares the debug UART with flight logs. Works with any terminal. Easy to read in <code>debug_log/</code>.</dd>
+      <dt>Cost</dt><dd>Arguments can't contain spaces. Lines are capped at 256 bytes.</dd></dl></article>
+    <article class="card"><span class="no">D6</span><h3>Missing pieces SKIP</h3><dl>
+      <dt>What</dt><dd>Weak empty tables and stub hooks return <code>STS_ENOTIMPL</code>. A NULL field skips only the tests that need it.</dd>
+      <dt>Why</dt><dd>One test firmware links on every board revision. You can bring it up one chip at a time.</dd>
+      <dt>Cost</dt><dd>A forgotten driver shows as SKIP, not FAIL, so read the skip list.</dd></dl></article>
+    <article class="card"><span class="no">D7</span><h3>Gate flags, not separate suites</h3><dl>
+      <dt>What</dt><dd>Destructive, slow, manual and host tests are always discovered. They run only when you enable them or name them.</dd>
+      <dt>Why</dt><dd>Flash erase never runs by accident. Everything stays visible in <code>sts list</code>.</dd>
+      <dt>Cost</dt><dd>Remember <code>--destructive</code> on the bench, or set it in a profile.</dd></dl></article>
+    <article class="card"><span class="no">D8</span><h3>Built on pytest</h3><dl>
+      <dt>What</dt><dd>One parametrised test function. Each case is a pytest id like <code>sensor.read[baro]</code>.</dd>
+      <dt>Why</dt><dd>JUnit, <code>-x</code>, <code>-k</code>, <code>--lf</code> and CI support for free. Multi-step scenarios use the same <code>dut</code> fixture.</dd>
+      <dt>Cost</dt><dd>pytest is a dependency. The launcher installs it.</dd></dl></article>
+    <article class="card"><span class="no">D9</span><h3>Host hooks for external gear</h3><dl>
+      <dt>What</dt><dd>Python generators run before and after a board test (CAN adapter, ground station).</dd>
+      <dt>Why</dt><dd>Tests the board can't check alone, like a frame actually reaching the bus.</dd>
+      <dt>Cost</dt><dd>Needs the adapter and <code>can.enabled</code>. Otherwise those tests SKIP.</dd></dl></article>
+    <article class="card"><span class="no">D10</span><h3>Two simulators that must agree</h3><dl>
+      <dt>What</dt><dd><code>--port sim</code> is pure Python. <code>--port sim-c</code> is the real C shell and suites built for your PC. A test checks they list the same tests and devices.</dd>
+      <dt>Why</dt><dd>Works on Windows with no compiler. CI still exercises the real C code.</dd>
+      <dt>Cost</dt><dd>The Python board must be kept in step, and CI catches it when it isn't.</dd></dl></article>
+    <article class="card"><span class="no">D11</span><h3>Everything logged</h3><dl>
+      <dt>What</dt><dd>The transport writes every line to <code>debug_log/</code> with <code>&gt;</code> <code>&lt;</code> <code>#</code> markers and millisecond timestamps.</dd>
+      <dt>Why</dt><dd>Every failure leaves its raw evidence behind, from the bench or from CI.</dd>
+      <dt>Cost</dt><dd>Log files pile up. The folder is git-ignored.</dd></dl></article>
+    <article class="card"><span class="no">D12</span><h3>No flashing or debugger built in</h3><dl>
+      <dt>What</dt><dd>You build and flash with your usual toolchain. soar-test only talks over the UART.</dd>
+      <dt>Why</dt><dd>Less to maintain, and nothing fights CubeIDE or your probe setup.</dd>
+      <dt>Cost</dt><dd>One manual flash step before a run.</dd></dl></article>
+    <article class="card"><span class="no">D13</span><h3>Zero-setup, Windows-native</h3><dl>
+      <dt>What</dt><dd><code>./sts</code> or <code>sts.cmd</code> create a local venv on first use. Only Python 3.9+ is needed.</dd>
+      <dt>Why</dt><dd>A new member gets a green run in minutes, on the machines the club actually uses.</dd>
+      <dt>Cost</dt><dd>The first run is slower while it installs.</dd></dl></article>
+    <article class="card"><span class="no">D14</span><h3>Test code stays out of flight</h3><dl>
+      <dt>What</dt><dd>The tests are their own CMake library, linked only by the <code>soar_test_fw</code> target.</dd>
+      <dt>Why</dt><dd>Zero bytes of test code in the flight image. No accidental shell on the pad.</dd>
+      <dt>Cost</dt><dd>Two firmware builds to keep compiling.</dd></dl></article>
+  </div>
+</section>
+
+<!-- ============================== 7 FILES ============================== -->
+<section class="plate" id="files">
+  <div class="plate-head">
+    <div class="eyebrow">Plate 7 · where things live</div>
+    <h2>File map</h2>
+  </div>
+  <div class="tbl"><table>
+    <thead><tr><th>Path</th><th>Side</th><th>What it is</th><th>You edit it?</th></tr></thead>
+    <tbody>
+      <tr><td><code>target/sts.h</code>, <code>sts.c</code></td><td>board</td><td>shell, registry, protocol, expectation checker, device-table types</td><td>no</td></tr>
+      <tr><td><code>target/suites/sts_sensor.c</code></td><td>board</td><td>sensor.whoami, read, reg, write</td><td>no</td></tr>
+      <tr><td><code>target/suites/sts_flash.c</code></td><td>board</td><td>flash.id, read, erase, write, rw, speed</td><td>no</td></tr>
+      <tr><td><code>target/suites/sts_uart.c</code>, <code>sts_comms.c</code></td><td>board</td><td>one-off tests: uart, can, gps, radio, sys</td><td>no</td></tr>
+      <tr><td><code>target/suites/sts_drivers.h</code></td><td>board</td><td>hooks for one-off tests, with weak stubs</td><td>no</td></tr>
+      <tr><td><code>target/port/sts_port_stm32_hal.c</code></td><td>board</td><td>UART RX interrupt + FreeRTOS task</td><td>set the UART handle</td></tr>
+      <tr><td><code>target/sts_tests.ld</code></td><td>board</td><td>linker snippet that keeps the registry</td><td>paste once</td></tr>
+      <tr><td><b><code>your repo/…/sts_board.c</code></b></td><td>board</td><td><b>device tables + hooks: your hardware</b></td><td><b>yes</b></td></tr>
+      <tr><td><code>soartest/cli.py</code></td><td>host</td><td><code>init</code>, <code>list</code>, <code>run</code>, <code>term</code></td><td>no</td></tr>
+      <tr><td><code>soartest/dut.py</code>, <code>transport.py</code></td><td>host</td><td>protocol client, serial / sim / sim-c</td><td>no</td></tr>
+      <tr><td><code>soartest/selection.py</code>, <code>expect.py</code></td><td>host</td><td>expand per device, patterns, overrides, checks</td><td>no</td></tr>
+      <tr><td><code>soartest/plugin.py</code>, <code>hooks.py</code></td><td>host</td><td>pytest plugin, built-in CAN/UART hooks</td><td>no</td></tr>
+      <tr><td><code>soartest/seriallog.py</code></td><td>host</td><td>timestamped <code>debug_log/</code> writer</td><td>no</td></tr>
+      <tr><td><code>soartest/sim.py</code>, <code>target/host/</code></td><td>host</td><td>Python and C simulated boards</td><td>only when adding stock suites</td></tr>
+      <tr><td><b><code>your repo/soartest.yaml</code></b></td><td>host</td><td><b>port, profiles, overrides, debug_log</b></td><td><b>yes</b></td></tr>
+      <tr><td><code>your repo/hil/*.py</code></td><td>host</td><td>optional hooks and multi-step scenarios</td><td>optional</td></tr>
+      <tr><td><code>sts</code>, <code>sts.cmd</code></td><td>host</td><td>zero-setup launchers (Git Bash / cmd)</td><td>no</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================== 8 COMMANDS ============================== -->
+<section class="plate" id="commands">
+  <div class="plate-head">
+    <div class="eyebrow">Plate 8 · on the bench</div>
+    <h2>Commands</h2>
+  </div>
+  <div class="cols">
+    <div class="tbl"><table>
+      <thead><tr><th>Runner</th><th>Does</th></tr></thead>
+      <tbody>
+        <tr><td><code>./sts list</code></td><td>devices + tests, what will run</td></tr>
+        <tr><td><code>./sts list -v imu</code></td><td>inputs and expected values</td></tr>
+        <tr><td><code>./sts run -p smoke</code></td><td>quick "is everything alive?"</td></tr>
+        <tr><td><code>./sts run imu baro</code></td><td>everything on two chips</td></tr>
+        <tr><td><code>./sts run 'sensor.read[baro]'</code></td><td>one case</td></tr>
+        <tr><td><code>./sts run flash --destructive</code></td><td>include flash erase</td></tr>
+        <tr><td><code>./sts run --set 'sensor.read[baro]:samples=32'</code></td><td>change an input</td></tr>
+        <tr><td><code>./sts run --expect 'baro:pressure_pa&gt;80000'</code></td><td>add a check</td></tr>
+        <tr><td><code>./sts run -n 50 flash.rw --destructive</code></td><td>stress</td></tr>
+        <tr><td><code>./sts term</code></td><td>terminal, logged</td></tr>
+        <tr><td><code>… --port sim</code></td><td>no hardware</td></tr>
+      </tbody>
+    </table></div>
+    <div class="tbl"><table>
+      <thead><tr><th>Typed on the board</th><th>Does</th></tr></thead>
+      <tbody>
+        <tr><td><code>help</code></td><td>commands</td></tr>
+        <tr><td><code>devices</code></td><td>sensor and flash rows</td></tr>
+        <tr><td><code>list sensor</code></td><td>tests in a suite</td></tr>
+        <tr><td><code>help sensor.read</code></td><td>inputs, devices, expected values</td></tr>
+        <tr><td><code>run sensor.whoami</code></td><td>on every sensor</td></tr>
+        <tr><td><code>run sensor.read dev=baro samples=4</code></td><td>one device</td></tr>
+        <tr><td><code>run baro</code></td><td>every test on the baro</td></tr>
+        <tr><td><code>run sensor.reg dev=imu reg=0x0F len=2</code></td><td>peek registers</td></tr>
+        <tr><td><code>run flash.read addr=0x0 len=64</code></td><td>dump flash</td></tr>
+        <tr><td><code>run flash.write dev=nor data=deadbeef</code></td><td>write + verify</td></tr>
+        <tr><td><code>run all force=1</code></td><td>everything, gates off</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<footer>soar-test · SOAR avionics. The part numbers and register values shown are the example board in <code>examples/soar-repo/</code>. Check them against your datasheets.</footer>
+</div>
+
+</body>
+</html>

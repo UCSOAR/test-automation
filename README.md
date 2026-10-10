@@ -1,0 +1,322 @@
+# SOAR test-automation
+
+`soar-test`, the hardware test framework for SOAR avionics boards. Board tests describe themselves, so the
+host discovers them and runs them with no host-side test code.
+
+```
+./sts run -p smoke                        # from inside the submodule
+tools/soar-test/sts run -p smoke          # from the SOAR repo root
+```
+Windows works natively: Git Bash uses `./sts`, cmd/PowerShell uses `sts.cmd`
+(or `.\sts` from the folder). Only Python 3.9+ is required.
+`sts` is a script in this folder, not a global command, so always give a path
+to it (`./sts`, not `sts`).
+
+## Framework map
+
+![Architecture: PC side, debug UART, board side](docs/overview.svg)
+
+For the full interactive map, open [`docs/framework-map.html`](docs/framework-map.html) in a
+browser. It covers everything in this section plus the protocol, the file map and the
+command sheets.
+
+- **The PC side never contains test logic, and the board never contains PC logic.** They
+  only share the line protocol on the debug UART, so either side can be swapped: a
+  terminal instead of the runner, or a simulator instead of the board.
+- **Your hardware lives in one file.** `sts_board.c` holds the device tables and hooks.
+- **Run settings live in one file.** `soartest.yaml` holds the port, profiles and
+  overrides.
+
+### How a run works
+
+![Sequence of one sts run](docs/run-sequence.svg)
+
+The runner starts with no list of tests. It asks the board (`@T` tests, `@D` devices),
+expands each generic test into one case per chip, applies your config, and runs each
+case. The board reports raw values (`@V`) and a status (`@R`). The host checks them
+against the expected values, then writes JUnit and `last_run.json`. Every line on the wire
+is also written to `debug_log/` with a timestamp.
+
+### From a test down to the chip
+
+![Driver call stack](docs/driver-stack.svg)
+
+| Generic test | imu | baro | highg | mag | radio | nor |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| `sensor.whoami` · `reg` · `write` | runs | runs | runs | runs | runs | – |
+| `sensor.read` | runs | runs | runs | runs | skip (no `sample`) | – |
+| `flash.id` · `flash.read` | – | – | – | – | – | runs |
+| `flash.erase` · `write` · `rw` | – | – | – | – | – | gated: destructive |
+| `flash.speed` | – | – | – | – | – | gated: destructive, slow |
+
+Each cell is one case, named `test[device]`, e.g. `sensor.read[baro]`.
+
+### Where inputs and expected values come from
+
+Later layers override earlier ones, and none of them needs a reflash:
+
+1. **Firmware `STS_TEST` defaults:** `samples:u32=8`, `expect "id_match==1"`, timeout, flags.
+2. **The device row:** the row's `expect`, `test_addr`, `id_value`.
+3. **`soartest.yaml` `suites`:** include and exclude patterns, plus the destructive, slow and manual gates.
+4. **Profile (`-p`):** replaces `suites` (smoke, sensors, bench, flight-ready).
+5. **`overrides`:** `args`, `expect` (replaces) and `expect+` (adds).
+6. **Command line:** `--set`, `--expect`, `--destructive`, `--port`, patterns.
+
+### Design decisions
+
+| # | Decision | Why | Cost |
+|---|---|---|---|
+| D1 | **Tests describe themselves**: `STS_TEST` descriptors live in a linker section, and the host discovers them with `sts list` | Single source of truth. New tests need no host code | A six-line linker-script snippet |
+| D2 | **Device tables + generic tests**: chips are rows, and `sensor.*` / `flash.*` run on every row | A new chip is a row, not a test file | Chip-specific checks are one-off tests |
+| D3 | **Board measures, host judges** (machine mode) | Limits change per site without reflashing. Every value is recorded | The terminal uses firmware limits only |
+| D4 | **Two front ends, one firmware**: `sts ` prefix gives JSON, plain text gives a readable verdict | The bench terminal and CI run the same test code. The bench needs no Python | The expectation checker exists in both C and Python |
+| D5 | **Tagged line protocol** (`@X {json}`) | Shares the UART with flight logs, works with any terminal, easy to read in logs | No spaces in argument values. Lines max 256 bytes |
+| D6 | **Missing pieces SKIP**: weak tables and stubs, NULL fields | One firmware links on every board revision, so bring-up can go one chip at a time | A forgotten driver shows SKIP, not FAIL |
+| D7 | **Gate flags, not separate suites** | Flash erase never runs by accident, and every test stays visible | Remember `--destructive` on the bench |
+| D8 | **Built on pytest** | JUnit, `-x`, `-k`, `--lf` and CI for free | pytest is a dependency (the launcher installs it) |
+| D9 | **Host hooks** for external gear (CAN adapter) | Covers tests the board can't check alone | Needs the adapter, otherwise SKIP |
+| D10 | **Two simulators that must agree** (`sim` Python, `sim-c` real C) | Works on Windows with no compiler, and CI still exercises the C code | The Python board must be kept in step |
+| D11 | **Everything logged** to `debug_log/` | Every failure leaves its raw UART evidence behind | Log files pile up (the folder is git-ignored) |
+| D12 | **No flashing or debugger built in** | Less to maintain. Nothing fights CubeIDE or your probe | One manual flash step before a run |
+| D13 | **Zero-setup, Windows-native launchers** | A new member gets a green run in minutes | The first run is slower while it installs |
+| D14 | **Test code stays out of flight builds** (separate CMake library) | Zero test bytes in the flight image | Two firmware builds to keep compiling |
+
+## The tests
+
+Generic tests run once for every chip in your device tables, so one name covers
+every chip. Results show up per chip, e.g. `sensor.read[baro]`.
+
+| Test | What it checks | Safe? |
+|---|---|---|
+| `sensor.whoami` | ID register equals `id_value` | yes |
+| `sensor.read` | averages N samples of every channel, checks the sensor's `expect` | yes |
+| `sensor.reg` | reads raw registers (for debugging) | yes |
+| `sensor.write` | writes a register, reads it back, restores the old value | yes |
+| `flash.id` | JEDEC ID equals `jedec` | yes |
+| `flash.read` | reads a block and reports its CRC and first bytes | yes |
+| `flash.erase` | erases one sector, then checks it reads back as 0xFF | destructive |
+| `flash.write` | writes the bytes you give, then reads them back | destructive |
+| `flash.rw` | full cycle: erase, check blank, write a pattern, verify, CRC | destructive |
+| `flash.speed` | write and read throughput | destructive, slow |
+
+One-off tests cover everything else: `uart.echo`, `uart.loopback`, `can.loopback`,
+`can.tx`, `can.rx`, `gps.nmea`, `radio.tx`, `sys.info`, `sys.heap`.
+
+The board's own debug commands (`sysinfo`, `ptc`, `openMEV` …) are tested as `cmd.*`,
+configured entirely in `soartest.yaml`; see [Testing the board's own commands](#testing-the-boards-own-commands-commands).
+
+## Add to the SOAR repo (one time)
+
+```sh
+git submodule add https://github.com/UCSOAR/test-automation.git tools/soar-test
+cp tools/soar-test/soartest/templates/soartest.yaml .     # or: tools/soar-test/sts init
+```
+
+Firmware side (`examples/soar-repo/` has every file):
+
+1. `add_subdirectory(tools/soar-test/target)`, then build a `soar_test_fw` target
+   that links `soar_test`. Flight builds never link it.
+2. Paste `target/sts_tests.ld` into the linker script.
+3. Write **`sts_board.c`**, the one file that describes your hardware (below).
+4. Call `sts_port_start()` in the test `main`.
+
+## Describing your hardware (`sts_board.c`)
+
+One row per chip. Each row gets every generic test automatically:
+
+```c
+STS_SENSORS(
+    { .name = "imu", .part = "LSM6DSO",
+      .reg_read = imu_rr, .reg_write = imu_rw,     // your driver wrappers
+      .id_reg = 0x0F, .id_value = 0x6C,            // sensor.whoami
+      .write_reg = 0x10,                           // sensor.write (0 = skip)
+      .sample = imu_sample,                        // sensor.read
+      .channels = "ax,ay,az,acc_norm",
+      .expect = "acc_norm in [9.0,10.6]" },
+    { .name = "baro", ... },
+);
+
+STS_FLASHES(
+    { .name = "nor", .part = "W25Q128JV", .jedec = 0xEF4018,
+      .sector = 4096, .test_addr = 0xFF0000,       // scratch area tests may erase
+      .read_id = nor_id, .read = nor_read, .write = nor_write, .erase = nor_erase },
+);
+```
+
+- **Adding a chip:** add a row. There's no new test code, and the host side doesn't change.
+- **Leaving fields out:** any field you leave out (NULL or 0) makes only the tests that need it report SKIP.
+- **The `sample` function:** it fills one float per channel, in the order the channels are listed. A channel can be a derived value like `acc_norm`, so the expected value can be a simple range.
+
+## Configuring a run (`soartest.yaml`)
+
+A pattern can name a suite (`sensor`), a test (`sensor.read`), a device (`imu`)
+or one case (`sensor.read[baro]`). Globs work too (`*.whoami`).
+
+```yaml
+profiles:
+  smoke: { include: ["sensor.whoami", "flash.id", "uart.echo", "sys.*"] }
+overrides:
+  sensor.read:        { args: { samples: 16 } }               # all sensors
+  sensor.read[baro]:  { expect+: "pressure_pa in [85000, 92000]" }
+  nor:                { args: { addr: 0xF00000 } }            # every flash test on nor
+```
+
+## Daily use
+
+| Command | What it does |
+|---|---|
+| `sts list` | Shows the board's devices and every test, with what will run |
+| `sts list -v imu` | Shows inputs and expected outputs for everything on the IMU |
+| `sts run` | Runs everything selected in `soartest.yaml` |
+| `sts run -p smoke` | Runs a named profile |
+| `sts run imu baro` | Runs every test on those devices |
+| `sts run sensor.read` | Runs one test on every sensor |
+| `sts run baro.read` (or `'sensor.read[baro]'`) | Runs one test on one device |
+| `sts run flash --destructive` | Includes the tests that erase flash (also `--slow`, `--manual`, `--can`) |
+| `sts run --set 'sensor.read[baro]:samples=32'` | Changes an input without reflashing |
+| `sts run --expect 'baro:pressure_pa>80000'` | Adds a check |
+| `sts run -n 50 flash.rw --destructive` | Stress run |
+| `sts … --port sim` | Uses a simulated board (pure Python, no hardware) |
+| `sts run cmd` | Every board debug command in `commands:` |
+| `sts term` | Serial terminal, logged to `debug_log/` |
+| `sts run -- -x -v` | Passes anything after `--` to pytest |
+
+Reports go to `test-reports/`: JUnit XML (for CI) and `last_run.json`, which holds
+every measured value.
+
+## From a serial terminal (`sts term`, Termite, PuTTY)
+
+`sts term` works like Termite, but it also saves the whole session to
+`debug_log/`, with a timestamp on every line:
+
+```
+./sts term                  # uses target.port from soartest.yaml (auto = first ST-Link)
+./sts term --port COM5
+```
+
+```
+2026-10-10 15:03:50.583 # opened COM5 (term)
+2026-10-10 15:03:50.583 > run sensor.read dev=baro
+2026-10-10 15:03:50.601 < sensor.read[baro] ........... PASS  (12 ms)
+2026-10-10 15:03:50.601 <     pressure_pa    = 88407.7161
+2026-10-10 15:03:58.112 # closed
+```
+
+`>` is a line sent to the board, `<` is a line received from it, and `#` is a note from
+the tool. Each session gets its own file, named `<date>_<time>_<command>_<port>.log`.
+`sts run` and `sts list` log the same way, so failed CI runs leave the raw UART
+traffic behind. Set `debug_log:` in `soartest.yaml` to change the folder, or
+`debug_log: false` to turn logging off.
+
+Plain Termite or PuTTY also work at **115200 8N1**. In Termite, set "Append CR-LF"
+and turn local echo on. They won't write this log, though.
+
+```
+help                           commands
+devices                        sensors and flash chips on this board
+list / list sensor             tests
+help sensor.read               inputs, devices, expected outputs
+run sensor.whoami              one test on every sensor
+run sensor.read dev=baro       one test on one device
+imu.read                       same thing, shorter: <device>.<test>
+baro.whoami / nor.id / imu.write reg=0x10 val=0x40
+run baro                       every test on the barometer
+run flash.read addr=0x0 len=64
+run flash.write dev=nor data=deadbeef     (writes! erases the sector first)
+run all                        everything; destructive/slow tests need force=1
+```
+
+The board checks each result and prints PASS or FAIL with the reason:
+
+```
+sensor.read[baro] ........... PASS  (12 ms)
+    pressure_pa    = 88406.5234
+    temp_c         = 22.5079
+sensor.whoami[mag] .......... FAIL  (1 ms)
+    id             = 0                       x expected ==1
+---- 17 passed, 1 failed, 0 skipped, 4 gated (force=1 to include) ----
+```
+
+The terminal uses the limits in the firmware tables. `soartest.yaml` overrides
+only apply through `sts`. Only one program can have the COM port open, so close
+the terminal before running `sts`.
+
+## Testing the board's own commands (`commands:`)
+
+The board's existing debug commands (PlumbingBayBoard's `DebugTask`: `sysinfo`,
+`ptc`, `tct`, `openMEV` …) are tested from `soartest.yaml`. You don't write any code
+for them. Each entry is a command name and the reply you expect. Group commands into
+blocks, nested as deep as you like:
+
+```yaml
+commands:
+  not: "unknown command"          # applies to everything below
+  timeout_ms: 500
+
+  system:
+    sysinfo:  "Current System Heap Use"        # name: expected reply
+    blinkled: "LED blink"
+    rejects_garbage: { send: bogus123, expect: "unknown command", not: [] }
+    sysreset: { expect: "reset requested", reboots: true, destructive: true }
+
+  sensors:
+    ptc: "Pressure Transducer"
+    tct: "Thermocouple"
+
+  valves:
+    manual: true                  # whole block gated: moves hardware
+    openMEV:  {}
+    closeMEV: {}
+```
+
+- **Names:** each command becomes a test named `cmd.<block>.<name>`. `sts run cmd`, `sts run cmd.sensors` and `sts run sysinfo` all work.
+- **Settings:** `send` (the text to send, default is the name), `expect` (text or regex, or a list), `not`, `timeout_ms`, `manual`, `destructive`, `slow`, `reboots` (wait for the board to answer again), `wait_ms`, `help`.
+- **Inheritance:** a setting on a block applies to every command inside it. `not: []` turns an inherited `not` off.
+- **Matching:** checks are case-insensitive. A command with no `expect` passes as long as the board doesn't reject it.
+
+A failure shows what was sent, what was wanted and the full reply:
+
+```
+command check failed: no reply matching /PT2:/
+  sent:   'ptc'
+  wanted: send "ptc" · expect /PT2:/ · not /unknown command/
+  reply (500 ms):
+    | Debug 'Pressure Transducer' Sample and Output Received
+    | PT1: 14.7 psi
+```
+
+On the board, `DebugTask` keeps the UART. It passes test-shell lines to
+`sts_try_handle_line()` and handles everything else itself, as before.
+[`examples/soar-repo/firmware/test/debugtask_hook.md`](examples/soar-repo/firmware/test/debugtask_hook.md)
+shows the three-line change.
+
+## Adding a one-off test
+
+For anything that isn't a sensor or a flash chip:
+
+```c
+STS_TEST(pyro_cont, "pyro.continuity",
+         "channel:u32=0",                 // inputs + defaults
+         "ohms in [0.5,5.0]",             // expected outputs
+         200, STS_F_MANUAL, "E-match continuity (no firing)")
+{
+    float r;
+    STS_CHECK_OK(pyro_measure(sts_arg_u32(ctx, "channel"), &r));
+    sts_val_f32(ctx, "ohms", r);
+    return STS_PASS;
+}
+```
+
+Rebuild the test firmware. On the next run the host finds the new test by itself.
+
+Expectation syntax: `==` `!=` `<` `<=` `>` `>=`, `x in [lo,hi]`, `x in {a,b}`,
+`x~regex`, `status==SKIP`. Separate clauses with `;`. Hex values like `0x6C` work.
+
+## Developing the framework itself
+
+```sh
+pip install -e .[can] && pytest tests && soartest run --port sim --destructive --slow
+# with a C toolchain, tests/ also checks the Python sim matches the C suites (--port sim-c)
+```
+
+See [DESIGN.md](DESIGN.md) for the architecture.

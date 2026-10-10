@@ -1,0 +1,110 @@
+# soartest.yaml — lives in the SOAR repo root (NOT in the submodule).
+# Every key is optional; anything missing falls back to the defaults shown.
+# CLI flags override this file (e.g. --port, --profile, --destructive).
+
+board: soar-v2
+
+target:
+  port: auto            # auto (first ST-Link VCP) | /dev/ttyACM0 | COM5 | sim
+  baud: 115200
+  boot_wait_s: 2.0      # how long to wait for the `@H` handshake
+
+can:                    # host-side bus for can.tx / can.rx hooks (python-can)
+  enabled: false
+  interface: slcan      # slcan | socketcan | pcan | gs_usb | virtual
+  channel: /dev/ttyACM1 # COM7 / can0 / PCAN_USBBUS1
+  bitrate: 500000
+
+# Which tests run. A pattern can name any of:
+#   a suite        "sensor", "flash", "uart"
+#   a test         "sensor.read"           (every device)
+#   a device       "imu", "baro", "nor"    (every test on it)
+#   one case       "sensor.read[baro]"
+# Globs work: "*.whoami", "flash.*". The device list comes from the board
+# (STS_SENSORS / STS_FLASHES in your firmware) - run `sts list` to see it.
+suites:
+  include: ["*"]
+  exclude: []
+  destructive: false    # run tests that erase/write flash
+  slow: false           # run slow tests (flash.speed)
+  manual: false         # run tests that need a jumper or a person
+
+# Named presets: `sts run -p smoke`
+profiles:
+  smoke:                 # 2-second "is everything alive?" check
+    include: ["sensor.whoami", "flash.id", "uart.echo", "sys.*"]
+  sensors:
+    include: ["sensor"]
+  bench:                 # everything, including flash erase
+    include: ["*"]
+    destructive: true
+  flight-ready:
+    include: ["*"]
+    exclude: ["radio.tx"]
+
+# Tweak inputs / expected outputs WITHOUT reflashing.
+#   args:    change a test input
+#   expect:  replace the expected outputs
+#   expect+: add extra checks on top
+# Keys use the same patterns as above.
+overrides:
+  sensor.read:
+    args: { samples: 16 }               # every sensor averages 16 samples
+  sensor.read[baro]:
+    expect+: "pressure_pa in [85000, 92000]"   # Calgary bench (~1100 m ASL)
+  # nor:
+  #   args: { addr: 0xF00000 }          # move the flash scratch area
+  # flash.id[nor]:
+  #   expect: "jedec==0xEF4019"         # W25Q256 on rev B
+
+# The board's own debug commands (e.g. PlumbingBayBoard's DebugTask).
+# Each entry is   name: expected reply   (text or regex, case-insensitive).
+# Group commands into blocks, nested as deep as you like. A setting on a
+# block applies to every command inside it. Tests are named
+# cmd.<block>.<name>, so `sts run cmd`, `sts run cmd.sensors` and
+# `sts run sysinfo` all work.
+#
+# Settings: send (text to send, default = the name), expect, not (must NOT
+# appear), timeout_ms, manual, destructive, slow, reboots, wait_ms, help.
+commands:
+  not: "unknown command"          # no command may be rejected by the board
+  timeout_ms: 500
+
+  system:
+    sysinfo:  "Current System Heap Use"
+    blinkled: "LED blink"
+    rejects_garbage:              # negative test: board must say it's unknown
+      send: bogus123
+      expect: "unknown command"
+      not: []
+    sysreset:
+      expect: "System reset requested"
+      reboots: true               # wait for the board to answer again
+      destructive: true
+
+  sensors:
+    ptc: "Pressure Transducer"
+    tct: "Thermocouple"
+
+  thermocouple_logging:           # silent commands: pass if not rejected
+    start:      { send: s }
+    sample_on:  { send: i }
+    sample_off: { send: o }
+    stop:       { send: e }
+
+  valves:
+    manual: true                  # moves hardware: only with --manual or by name
+    openMEV:  {}
+    closeMEV: {}
+
+# Extra Python hook files (see soartest/hooks.py for the API).
+hooks: []
+
+# Extra pytest files that use the `dut` fixture (multi-step scenarios).
+tests_dir: null
+
+report_dir: test-reports
+
+# Every line sent (>) and received (<) on the debug UART, timestamped,
+# one file per session. `false` turns it off.
+debug_log: debug_log

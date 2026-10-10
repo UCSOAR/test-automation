@@ -1,0 +1,36 @@
+#!/usr/bin/env sh
+# Zero-setup launcher: creates .venv inside the submodule on first use.
+# Works on Linux, macOS and Git Bash / MSYS2 on Windows.
+#   ./sts run -p smoke                 (from inside the submodule)
+#   tools/soar-test/sts run -p smoke   (from the SOAR repo root)
+set -e
+HERE="$(cd "$(dirname "$0")" && pwd)"
+VENV="$HERE/.venv"
+export PYTHONUTF8=1
+
+# venv layout differs: bin/ on Unix, Scripts/ on Windows
+if [ -d "$VENV/Scripts" ]; then VBIN="$VENV/Scripts"; else VBIN="$VENV/bin"; fi
+
+find_python() {
+  for c in python3 python "py -3"; do
+    # skip the Windows Store stub, which exists but can't run code
+    if $c -c "import sys; assert sys.version_info >= (3, 9)" >/dev/null 2>&1; then
+      echo "$c"; return 0
+    fi
+  done
+  return 1
+}
+
+if [ ! -x "$VBIN/soartest" ] && [ ! -x "$VBIN/soartest.exe" ] || [ ! -f "$VENV/.stamp" ] \
+   || [ "$HERE/pyproject.toml" -nt "$VENV/.stamp" ]; then
+  PY="$(find_python)" || { echo "[sts] need Python >= 3.9 on PATH (python.org installer, tick 'Add to PATH')"; exit 1; }
+  echo "[sts] setting up python env with '$PY' (one time)..."
+  $PY -m venv "$VENV"
+  if [ -d "$VENV/Scripts" ]; then VBIN="$VENV/Scripts"; else VBIN="$VENV/bin"; fi
+  "$VBIN/python" -m pip install -q --upgrade pip
+  # relative path: native Windows Python can't read Git Bash paths like /c/Users/...
+  (cd "$HERE" && "$VBIN/python" -m pip install -q -e ".[can]")
+  touch "$VENV/.stamp"
+fi
+
+exec "$VBIN/python" -m soartest "$@"
