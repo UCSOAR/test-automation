@@ -176,8 +176,8 @@ class Board:
                 self._csv_row(ts, dev, r.values)
             self.hub.publish(ev)
             # rate_hz is per device: a full sweep of all devices takes 1/rate_hz seconds
-            period = 1.0 / max(0.2, float(p["rate_hz"])) / max(1, len(devs))
-            time.sleep(max(0.0, period - (time.monotonic() - t0)))
+            period = 1.0 / max(0.2, min(50.0, float(p["rate_hz"]))) / max(1, len(devs))
+            time.sleep(max(0.01, period - (time.monotonic() - t0)))   # never spin: leave the port breathing room
 
     # ---- tests -------------------------------------------------------------
     def run_tests(self, body: dict) -> None:
@@ -251,6 +251,14 @@ class Board:
         return str(path)
 
 
+def _is_runner_traffic(ev: dict) -> bool:
+    """The runner's own protocol lines (sts ... / @X {...}) - noisy, hidden unless ?raw=1."""
+    if ev.get("type") != "line":
+        return False
+    t = ev.get("text", "")
+    return t.startswith("@") if ev.get("dir") == "<" else t.startswith("sts ")
+
+
 def make_handler(board: Board, hub: Hub):
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -279,7 +287,7 @@ def make_handler(board: Board, hub: Hub):
                 dev = parse_qs(u.query).get("dev", [""])[0]
                 return self._json(list(board.history.get(dev, [])))
             if u.path == "/api/events":
-                return self._sse()
+                return self._sse(parse_qs(u.query).get("raw", ["0"])[0] == "1")
             return self._static(u.path)
 
         def do_POST(self):  # noqa: N802
@@ -317,7 +325,7 @@ def make_handler(board: Board, hub: Hub):
                 return self._json({"ok": True})
             return self._json({"error": "not found"}, 404)
 
-        def _sse(self):
+        def _sse(self, raw: bool = False):
             q = hub.subscribe()
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -330,10 +338,22 @@ def make_handler(board: Board, hub: Hub):
                 while True:
                     try:
                         ev = q.get(timeout=15)
-                        self.wfile.write(f"data: {json.dumps(ev, default=str)}\n\n".encode())
                     except queue.Empty:
                         self.wfile.write(b": keepalive\n\n")
-                    self.wfile.flush()
+                        self.wfile.flush()
+                        continue
+                    # Batch: send everything already queued in one write (one flush per burst).
+                    chunk = []
+                    while ev is not None:
+                        if raw or not _is_runner_traffic(ev):
+                            chunk.append(f"data: {json.dumps(ev, default=str)}\n\n")
+                        try:
+                            ev = q.get_nowait() if len(chunk) < 200 else None
+                        except queue.Empty:
+                            ev = None
+                    if chunk:
+                        self.wfile.write("".join(chunk).encode())
+                        self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, OSError):
                 pass
             finally:

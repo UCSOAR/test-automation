@@ -41,9 +41,14 @@
   const x = (t) => padL + ((t - view.t0) / windowS) * plotW;
   const y = (v) => padT + (1 - (v - view.lo) / (view.hi - view.lo)) * plotH;
 
+  // never draw more than ~1 point per 2 px: keeps long windows cheap to render
+  const step = $derived(Math.max(1, Math.ceil(view.pts.length / Math.max(40, plotW / 2))));
+
   function path(ch) {
     let d = '';
-    for (const r of view.pts) {
+    const pts = view.pts;
+    for (let i = 0; i < pts.length; i += step) {
+      const r = pts[i];
       const v = r.values[ch];
       if (typeof v !== 'number') continue;
       d += (d ? 'L' : 'M') + x(r.t).toFixed(1) + ' ' + y(v).toFixed(1);

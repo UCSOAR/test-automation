@@ -1,19 +1,59 @@
 // Shared app state, fed by /api/state and the /api/events stream.
 import { api } from './api.js';
 
+// ---- Performance model ---------------------------------------------------
+// Readings and UART lines arrive dozens of times a second. They go into plain
+// (non-reactive) ring buffers, and the UI is told to redraw at most 8 times a
+// second via `app.tick`. Components read the buffers through the accessor
+// functions below, which return small fresh slices, so nothing big is ever
+// wrapped in a reactive proxy or copied per event.
 const MAX_LINES = 3000;
-const MAX_LOG = 2000;
+const MAX_LOG = 5000;
+const FRAME_MS = 125;
+
+const buf = { readings: new Map(), log: [], lines: [] };
 
 export const app = $state({
   st: null,            // last /api/state
   live: false,         // event stream connected
-  readings: {},        // dev -> [{t, status, values}]   (chart history)
-  log: [],             // all readings, newest last       (readings log)
-  lines: [],           // UART lines {t, dir, text}
+  tick: 0,             // bumped (throttled) when buffers change
+  raw: false,          // also stream the runner's @-protocol lines
   results: {},         // case name -> {status, msg, ms, values, expect}
   run: { active: false, total: 0, done: 0, counts: null },
   toast: ''
 });
+
+let pending = false;
+function bump() {
+  if (pending) return;
+  pending = true;
+  setTimeout(() => { pending = false; app.tick++; }, FRAME_MS);
+}
+
+function pushCapped(arr, item, cap) {
+  arr.push(item);
+  if (arr.length > cap + 500) arr.splice(0, arr.length - cap);   // trim in chunks, not per item
+}
+
+/** Last `n` readings of one sensor (fresh array, safe to keep). */
+export function readings(dev, n = Infinity) {
+  app.tick;
+  const a = buf.readings.get(dev) || [];
+  return n >= a.length ? a.slice() : a.slice(a.length - n);
+}
+/** Last `n` readings of every sensor, oldest first. */
+export function readingLog(n = Infinity) {
+  app.tick;
+  return n >= buf.log.length ? buf.log.slice() : buf.log.slice(buf.log.length - n);
+}
+export function readingCount() { app.tick; return buf.log.length; }
+/** Last `n` UART lines. */
+export function uartLines(n = Infinity) {
+  app.tick;
+  return n >= buf.lines.length ? buf.lines.slice() : buf.lines.slice(buf.lines.length - n);
+}
+export function uartCount() { app.tick; return buf.lines.length; }
+export function clearLines() { buf.lines.length = 0; app.tick++; }
 
 let refreshTimer = null;
 function refreshSoon() {
@@ -24,6 +64,7 @@ function refreshSoon() {
 export async function refresh() {
   try {
     app.st = await api.state();
+    histLimit = app.st?.config?.dashboard?.history || 600;
     app.run.active = app.st.running;
     for (const r of app.st.last_results || []) {
       if (!app.results[r.name]) app.results[r.name] = r;
@@ -36,25 +77,25 @@ export async function refresh() {
 export async function loadHistory(dev) {
   try {
     const rows = await api.readings(dev);
-    if (rows.length) app.readings[dev] = rows;
+    if (rows.length && !(buf.readings.get(dev) || []).length) { buf.readings.set(dev, rows); bump(); }
   } catch { /* backend not up yet */ }
 }
 
-function historyLimit() {
-  return app.st?.config?.dashboard?.history || 600;
-}
+let histLimit = 600;
+function historyLimit() { return histLimit; }
 
 function onEvent(ev) {
   switch (ev.type) {
     case 'reading': {
-      const arr = app.readings[ev.dev] || [];
-      const lim = historyLimit();
-      app.readings[ev.dev] = arr.length >= lim ? [...arr.slice(arr.length - lim + 1), ev] : [...arr, ev];
-      app.log = app.log.length >= MAX_LOG ? [...app.log.slice(-MAX_LOG + 1), ev] : [...app.log, ev];
+      if (!buf.readings.has(ev.dev)) buf.readings.set(ev.dev, []);
+      pushCapped(buf.readings.get(ev.dev), ev, historyLimit());
+      pushCapped(buf.log, ev, MAX_LOG);
+      bump();
       break;
     }
     case 'line':
-      app.lines = app.lines.length >= MAX_LINES ? [...app.lines.slice(-MAX_LINES + 1), ev] : [...app.lines, ev];
+      pushCapped(buf.lines, ev, MAX_LINES);
+      bump();
       break;
     case 'test':
       app.results[ev.name] = ev;
@@ -79,7 +120,7 @@ function onEvent(ev) {
 let es = null;
 export function connectEvents() {
   if (es) es.close();
-  es = new EventSource('/api/events');
+  es = new EventSource(app.raw ? '/api/events?raw=1' : '/api/events');
   es.onopen = () => { app.live = true; refresh(); };
   es.onerror = () => { app.live = false; };       // EventSource retries by itself
   es.onmessage = (m) => {

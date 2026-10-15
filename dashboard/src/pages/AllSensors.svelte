@@ -1,5 +1,5 @@
 <script>
-  import { app, sensors } from '../lib/store.svelte.js';
+  import { app, sensors, readings, readingLog, readingCount } from '../lib/store.svelte.js';
   import PollBar from '../lib/PollBar.svelte';
   import Chart from '../lib/Chart.svelte';
   import { fmt, clock, outOfBand, downloadText } from '../lib/util.js';
@@ -7,18 +7,21 @@
   let { onOpen } = $props();
 
   let filter = $state('all');
-  let rowsShown = $state(200);
+  let rowsShown = $state(100);
 
   const alarms = $derived(app.st?.config?.dashboard?.alarms || {});
 
-  function latest(dev) {
-    const r = app.readings[dev];
-    return r && r.length ? r[r.length - 1] : null;
-  }
-  function channels(dev) {
-    const l = latest(dev);
-    return l?.values ? Object.keys(l.values) : [];
-  }
+  // one snapshot per redraw: last 30 s of each sensor (enough for the card charts)
+  const snap = $derived.by(() => {
+    const out = {};
+    for (const d of sensors()) {
+      const rows = readings(d.name, 400);
+      const l = rows.length ? rows[rows.length - 1] : null;
+      out[d.name] = { rows, latest: l, channels: l?.values ? Object.keys(l.values) : [] };
+    }
+    return out;
+  });
+  function latest(dev) { return snap[dev]?.latest || null; }
   function cardState(dev) {
     const l = latest(dev);
     if (!l) return { cls: 'idle', text: 'no data' };
@@ -31,13 +34,14 @@
   }
 
   const logRows = $derived.by(() => {
-    const rows = filter === 'all' ? app.log : app.log.filter((r) => r.dev === filter);
+    const all = readingLog(filter === 'all' ? rowsShown : 5000);
+    const rows = filter === 'all' ? all : all.filter((r) => r.dev === filter);
     return rows.slice(-rowsShown).reverse();
   });
 
   function exportCsv() {
     const lines = ['time,device,status,channel,value'];
-    for (const r of app.log) {
+    for (const r of readingLog()) {
       if (filter !== 'all' && r.dev !== filter) continue;
       const ts = new Date(r.t * 1000).toISOString();
       const vals = Object.entries(r.values || {});
@@ -62,7 +66,7 @@
           <h3>{d.name}</h3><span class="muted mono">{d.part}</span>
           <span class="grow"></span><span class="pill {st.cls}">{st.text}</span>
         </div>
-        <Chart rows={app.readings[d.name] || []} channels={channels(d.name)} windowS={30} height={64} compact />
+        <Chart rows={snap[d.name]?.rows || []} channels={snap[d.name]?.channels || []} windowS={30} height={64} compact />
         <table class="vals">
           <tbody>
             {#each Object.entries(l?.values || {}) as [k, v]}
@@ -83,7 +87,7 @@
   <section class="panel">
     <div class="row">
       <h2>Readings log</h2>
-      <span class="muted">{app.log.length} readings this session</span>
+      <span class="muted">{readingCount()} readings this session</span>
       <span class="grow"></span>
       <label for="logdev" class="row">sensor
         <select id="logdev" bind:value={filter}>
@@ -93,10 +97,10 @@
       </label>
       <label for="logn" class="row">show
         <select id="logn" bind:value={rowsShown}>
-          <option value={100}>100</option><option value={200}>200</option><option value={1000}>1000</option>
+          <option value={50}>50</option><option value={100}>100</option><option value={300}>300</option>
         </select>
       </label>
-      <button onclick={exportCsv} disabled={!app.log.length}>Export CSV</button>
+      <button onclick={exportCsv} disabled={!readingCount()}>Export CSV</button>
     </div>
     <div class="scroll logwrap">
       <table>

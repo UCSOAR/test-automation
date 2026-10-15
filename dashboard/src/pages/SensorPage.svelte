@@ -1,5 +1,5 @@
 <script>
-  import { app, save, cfgCopy, loadHistory, notify } from '../lib/store.svelte.js';
+  import { app, save, cfgCopy, loadHistory, notify, readings } from '../lib/store.svelte.js';
   import { api } from '../lib/api.js';
   import PollBar from '../lib/PollBar.svelte';
   import Chart from '../lib/Chart.svelte';
@@ -10,7 +10,7 @@
   loadHistory(dev);
 
   const device = $derived((app.st?.devices || []).find((d) => d.name === dev) || { name: dev, part: '', expect: '' });
-  const rows = $derived(app.readings[dev] || []);
+  const rows = $derived(readings(dev));
   const latest = $derived(rows.length ? rows[rows.length - 1] : null);
   const channels = $derived(latest?.values ? Object.keys(latest.values) : []);
 

@@ -1,22 +1,26 @@
 <script>
-  import { app, notify } from '../lib/store.svelte.js';
+  import { app, notify, uartLines, uartCount, clearLines, connectEvents } from '../lib/store.svelte.js';
   import { api } from '../lib/api.js';
   import { clock, downloadText } from '../lib/util.js';
 
   let line = $state('');
   let filter = $state('');
-  let hideMachine = $state(true);
+  let showRaw = $state(app.raw);
   let follow = $state(true);
   let history = [];
   let hpos = -1;
   let box = $state();
 
+  // Render at most the last 400 matching lines; the full history stays in the buffer / export.
   const shown = $derived.by(() => {
     const f = filter.trim().toLowerCase();
-    return app.lines.filter((l) =>
-      (!hideMachine || !(l.text.startsWith('@') || l.text.startsWith('sts '))) &&
-      (!f || l.text.toLowerCase().includes(f))).slice(-1500);
+    const src = uartLines(f ? 3000 : 400);
+    return (f ? src.filter((l) => l.text.toLowerCase().includes(f)) : src).slice(-400);
   });
+  function toggleRaw() {
+    app.raw = showRaw;              // the server only streams runner traffic when asked
+    connectEvents();
+  }
 
   $effect(() => {
     shown.length;                         // re-run when lines arrive
@@ -41,7 +45,7 @@
   }
 
   function exportLog() {
-    const text = app.lines.map((l) => `${new Date(l.t * 1000).toISOString()} ${l.dir} ${l.text}`).join('\n');
+    const text = uartLines().map((l) => `${new Date(l.t * 1000).toISOString()} ${l.dir} ${l.text}`).join('\n');
     downloadText(`uart_${Date.now()}.log`, text);
   }
 
@@ -55,10 +59,10 @@
       <span class="muted">every line is also saved in <code>{app.st?.log_file?.split(/[\\/]/).slice(-2).join('/') || 'debug_log/'}</code></span>
       <span class="grow"></span>
       <input placeholder="filter" bind:value={filter} aria-label="Filter lines" />
-      <label class="row"><input type="checkbox" bind:checked={hideMachine} />hide runner traffic</label>
+      <label class="row"><input type="checkbox" bind:checked={showRaw} onchange={toggleRaw} />show runner traffic</label>
       <label class="row"><input type="checkbox" bind:checked={follow} />follow</label>
-      <button onclick={() => (app.lines = [])}>Clear</button>
-      <button onclick={exportLog} disabled={!app.lines.length}>Export</button>
+      <button onclick={clearLines}>Clear</button>
+      <button onclick={exportLog} disabled={!uartCount()}>Export</button>
     </div>
   </section>
 
