@@ -18,10 +18,19 @@ class Transport:
         self._q: "queue.Queue[str]" = queue.Queue()
         self.noise: list[str] = []          # non-protocol lines (firmware logs)
         self.log = None                     # SerialLog: every line in/out, timestamped
+        self.listeners: list = []           # callables(direction, line) - the dashboard taps here
+
+    def _notify(self, d: str, line: str) -> None:
+        for fn in list(self.listeners):
+            try:
+                fn(d, line)
+            except Exception:               # a listener must never break the link
+                pass
 
     def _rx(self, line: str) -> None:
         if self.log:
             self.log.rx(line)
+        self._notify("<", line)
         self._q.put(line)
 
     def _pump(self, readline) -> None:
@@ -53,6 +62,7 @@ class Transport:
     def write_line(self, s: str) -> None:
         if self.log:
             self.log.tx(s)
+        self._notify(">", s)
         self._write(s)
 
     def _write(self, s: str) -> None:

@@ -4,6 +4,7 @@
   soartest list   [-p smoke]         ask the board what tests it has
   soartest run    [-p smoke] [PATTERN ...] [--destructive]
   soartest term                      serial terminal, logged to debug_log/
+  soartest dash                      web dashboard (live sensors, tests, config)
   Add --port sim to any command to use the host simulator (no hardware).
 """
 from __future__ import annotations
@@ -229,6 +230,12 @@ def cmd_term(a) -> int:
     return 0
 
 
+def cmd_dash(a) -> int:
+    from .dashboard_server import serve
+    cfg = _load(a)
+    return serve(cfg, host=a.host, port=a.http, open_browser=not a.no_browser)
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     passthrough: list[str] = []
@@ -246,6 +253,12 @@ def main(argv: list[str] | None = None) -> int:
     _common(p)
     p.add_argument("patterns", nargs="*", help="suites, tests, devices or globs: sensor imu flash.read '*.whoami'")
     p.add_argument("-v", "--verbose", action="store_true", help="show inputs and expected outputs")
+
+    p = sub.add_parser("dash", help="web dashboard: live sensors, logs, tests, config")
+    _common(p)
+    p.add_argument("--http", type=int, default=8765, help="dashboard port (default 8765)")
+    p.add_argument("--host", default="127.0.0.1", help="bind address (0.0.0.0 = whole LAN)")
+    p.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
 
     p = sub.add_parser("term", help="serial terminal (like Termite) that logs to debug_log/")
     _common(p)
@@ -268,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_list(a)
     if a.cmd == "term":
         return cmd_term(a)
+    if a.cmd == "dash":
+        return cmd_dash(a)
     return cmd_run(a, passthrough)
 
 

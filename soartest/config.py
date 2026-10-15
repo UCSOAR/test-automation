@@ -8,6 +8,8 @@ from typing import Any
 import yaml
 
 CONFIG_NAME = "soartest.yaml"
+DASH_NAME = "soartest.dashboard.yaml"     # written by `sts dash`; sections here replace soartest.yaml's
+DASH_KEYS = ("suites", "profiles", "overrides", "commands", "dashboard")
 TEMPLATE = Path(__file__).parent / "templates" / CONFIG_NAME
 
 DEFAULTS: dict[str, Any] = {
@@ -26,6 +28,7 @@ DEFAULTS: dict[str, Any] = {
     "tests_dir": None,
     "report_dir": "test-reports",
     "debug_log": "debug_log",       # folder for timestamped UART logs; false = off
+    "dashboard": {"rate_hz": 5, "samples": 1, "devices": [], "history": 600, "alarms": {}},
 }
 
 
@@ -51,6 +54,14 @@ def load(path: str | None = None, profile: str | None = None, cli: dict | None =
     cfg["_root"] = str(cfg_path.parent if cfg_path else Path.cwd())
     cfg["_path"] = str(cfg_path) if cfg_path else None
 
+    dash = Path(cfg["_root"]) / DASH_NAME           # saved from the dashboard: whole sections win
+    if dash.is_file():
+        saved = yaml.safe_load(dash.read_text()) or {}
+        for k in DASH_KEYS:
+            if k in saved:
+                cfg[k] = _merge(DEFAULTS[k], saved[k]) if k in ("suites", "dashboard") else saved[k]
+    cfg["_dash_path"] = str(dash)
+
     if profile:
         if profile not in cfg["profiles"]:
             raise SystemExit(f"unknown profile '{profile}'. known: {', '.join(cfg['profiles']) or '-'}")
@@ -66,3 +77,18 @@ def load(path: str | None = None, profile: str | None = None, cli: dict | None =
             node = node.setdefault(p, {})
         node[leaf] = v
     return cfg
+
+
+def save_dashboard(cfg: dict, sections: dict) -> Path:
+    """Write the dashboard-managed sections to soartest.dashboard.yaml (atomic)."""
+    path = Path(cfg.get("_dash_path") or Path(cfg["_root"]) / DASH_NAME)
+    current = yaml.safe_load(path.read_text()) if path.is_file() else {}
+    current = current or {}
+    for k, v in sections.items():
+        if k in DASH_KEYS:
+            current[k] = v
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("# Saved by `sts dash`. Sections here replace the same sections in soartest.yaml.\n"
+                   + yaml.safe_dump(current, sort_keys=False, allow_unicode=True))
+    tmp.replace(path)
+    return path

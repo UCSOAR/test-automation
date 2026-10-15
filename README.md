@@ -178,11 +178,44 @@ overrides:
 | `sts run -n 50 flash.rw --destructive` | Stress run |
 | `sts … --port sim` | Uses a simulated board (pure Python, no hardware) |
 | `sts run cmd` | Every board debug command in `commands:` |
+| `sts dash` | Web dashboard: live sensors, readings log, tests, config |
 | `sts term` | Serial terminal, logged to `debug_log/` |
 | `sts run -- -x -v` | Passes anything after `--` to pytest |
 
 Reports go to `test-reports/`: JUnit XML (for CI) and `last_run.json`, which holds
 every measured value.
+
+## Web dashboard (`sts dash`)
+
+A local web page for the bench, built with Svelte. It has four parts:
+
+- **All sensors:** live cards for every sensor (values, a sparkline, ok / alarm / stale)
+  and a readings log of every sample from every sensor. You can filter the log by sensor
+  and export it as CSV.
+- **One tab per sensor** (`imu`, `baro`, …): a live chart with channel toggles and a time
+  window, min / max / mean / noise per channel, alarm limits, this sensor's test limits,
+  and its test results.
+- **Tests:** every case grouped by suite. Select tests and run them with live progress,
+  stop a run, and pick a profile and gates. Click a test to change its inputs and
+  expected values. Profiles, the default selection and the board commands (`commands:`)
+  are all editable here too.
+- **Terminal:** a live UART view with `>` / `<` markers and a box to type commands.
+
+**Saving:** changes are saved to `soartest.dashboard.yaml` next to `soartest.yaml`.
+Sections in that file replace the same sections of `soartest.yaml`, so `./sts run`
+uses them too. Live readings are also written to
+`debug_log/<time>_readings.csv`.
+
+```sh
+cd dashboard && npm install && npm run build && cd ..   # once, needs Node 18+
+./sts dash                       # opens http://127.0.0.1:8765
+./sts dash --port sim            # try it without a board
+./sts dash --host 0.0.0.0        # let other laptops on the bench Wi-Fi open it
+```
+
+The backend is part of `soartest` and uses only the Python standard library. It owns
+the serial port, so close Termite or `sts term` first. When you work on the UI,
+`npm run dev` in `dashboard/` runs the page with hot reload against a running `./sts dash`.
 
 ## From a serial terminal (`sts term`, Termite, PuTTY)
 

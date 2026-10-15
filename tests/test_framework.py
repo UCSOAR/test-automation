@@ -170,3 +170,55 @@ def test_builtin_profiles_without_yaml(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)                 # no soartest.yaml anywhere up the tree here
     cfg = config.load(profile="smoke", cli={})
     assert "sensor.whoami" in cfg["suites"]["include"]
+
+
+def test_dashboard_backend(tmp_path, monkeypatch):
+    """Drive the `sts dash` API against the simulator, end to end."""
+    import json, threading, time, urllib.request
+    from http.server import ThreadingHTTPServer
+    from soartest import dashboard_server as ds
+
+    monkeypatch.chdir(tmp_path)
+    cfg = config.load(cli={"target.port": "sim"})
+    hub = ds.Hub()
+    board = ds.Board(cfg, hub)
+    board.connect()
+    assert board.dut is not None, board.error
+    threading.Thread(target=board.poll_loop, daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), ds.make_handler(board, hub))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def get(p):
+        return json.load(urllib.request.urlopen(base + p))
+
+    def post(p, b):
+        r = urllib.request.Request(base + p, data=json.dumps(b).encode(), headers={"Content-Type": "application/json"})
+        return json.load(urllib.request.urlopen(r))
+
+    try:
+        st = get("/api/state")
+        assert st["connected"] and any(c["name"] == "sensor.read[imu]" for c in st["cases"])
+        post("/api/poll", {"enabled": True, "rate_hz": 10, "devices": ["imu"]})
+        time.sleep(0.6)
+        post("/api/poll", {"enabled": False})
+        assert len(get("/api/readings?dev=imu")) >= 2
+        post("/api/run", {"patterns": ["imu.whoami"]})
+        for _ in range(50):
+            time.sleep(0.05)
+            if not board.running and board.last_results:
+                break
+        assert [r["status"] for r in board.last_results] == ["PASS"]
+        post("/api/config", {"overrides": {"sensor.whoami[imu]": {"expect": "id==0x00"}}})
+        assert (tmp_path / "soartest.dashboard.yaml").is_file()
+        assert config.load(cli={})["overrides"]["sensor.whoami[imu]"]["expect"] == "id==0x00"
+        board.last_results = []
+        post("/api/run", {"patterns": ["imu.whoami"]})
+        for _ in range(50):
+            time.sleep(0.05)
+            if not board.running and board.last_results:
+                break
+        assert board.last_results[0]["status"] == "FAIL"          # saved override took effect
+    finally:
+        srv.shutdown()
+        board.dut.close()

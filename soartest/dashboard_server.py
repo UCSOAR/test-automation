@@ -1,0 +1,389 @@
+"""`sts dash`: local web dashboard backend (stdlib only - no extra installs).
+
+One process owns the serial port. The browser talks to it over:
+
+  GET  /api/state            board, devices, test cases, config, poll settings
+  GET  /api/events           Server-Sent Events: reading | line | test | run | state
+  GET  /api/readings?dev=imu recent readings kept in memory
+  POST /api/poll             {enabled, rate_hz, samples, devices}
+  POST /api/run              {patterns, destructive, slow, manual, profile}
+  POST /api/stop             stop a running test batch after the current case
+  POST /api/send             {line}  raw line to the board (terminal)
+  POST /api/config           {suites, profiles, overrides, commands, dashboard} -> saved
+  POST /api/reconnect        {port?}
+
+Static files (the built Svelte app) are served from dashboard/dist.
+"""
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import json
+import queue
+import threading
+import time
+import webbrowser
+from collections import deque
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from . import config as config_mod
+from .commands import as_tests as command_tests
+from .dut import FLAG_NAMES, Dut
+from .seriallog import open_log
+from .selection import build_cases
+from .transport import open_transport
+
+DIST = Path(__file__).resolve().parent.parent / "dashboard" / "dist"
+MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
+        ".svg": "image/svg+xml", ".json": "application/json", ".ico": "image/x-icon", ".png": "image/png"}
+
+
+class Hub:
+    """Fan-out of events to every open browser tab."""
+
+    def __init__(self) -> None:
+        self.subs: list[queue.Queue] = []
+        self.lock = threading.Lock()
+
+    def subscribe(self) -> queue.Queue:
+        q: queue.Queue = queue.Queue(maxsize=5000)
+        with self.lock:
+            self.subs.append(q)
+        return q
+
+    def unsubscribe(self, q: queue.Queue) -> None:
+        with self.lock:
+            if q in self.subs:
+                self.subs.remove(q)
+
+    def publish(self, ev: dict) -> None:
+        with self.lock:
+            subs = list(self.subs)
+        for q in subs:
+            try:
+                q.put_nowait(ev)
+            except queue.Full:              # a stalled tab drops events, never blocks the board
+                pass
+
+
+class Board:
+    def __init__(self, cfg: dict, hub: Hub) -> None:
+        self.cfg, self.hub = cfg, hub
+        self.lock = threading.RLock()       # one user of the serial port at a time
+        self.dut: Dut | None = None
+        self.error = ""
+        self.tests: list = []
+        self.history: dict[str, deque] = {}
+        self.poll = dict(enabled=False, **{k: cfg["dashboard"][k] for k in ("rate_hz", "samples", "devices")})
+        self.running = False
+        self.stop_flag = threading.Event()
+        self.last_results: list[dict] = []
+        self.csv_path: Path | None = None
+        self._csv = None
+
+    # ---- connection --------------------------------------------------------
+    def connect(self, port: str | None = None) -> None:
+        with self.lock:
+            if self.dut:
+                self.dut.close()
+                self.dut = None
+            if port:
+                self.cfg["target"]["port"] = port
+            try:
+                t = open_transport(str(self.cfg["target"]["port"]), int(self.cfg["target"]["baud"]))
+                t.log = open_log(self.cfg, "dash", t.port)
+                t.listeners.append(lambda d, line: self.hub.publish(
+                    {"type": "line", "dir": d, "text": line, "t": time.time()}))
+                dut = Dut(t)
+                dut.hello(wait_s=float(self.cfg["target"].get("boot_wait_s", 2.0)) + 1.0)
+                self.tests = dut.list_tests()
+                self.dut, self.error = dut, ""
+            except BaseException as e:      # SystemExit from autodetect included
+                self.error = str(e) or e.__class__.__name__
+            if self.dut and not self.poll["devices"]:
+                self.poll["devices"] = [d.name for d in self.dut.devices if d.cls == "sensor"]
+        self.hub.publish({"type": "state"})
+
+    # ---- state -------------------------------------------------------------
+    def cases(self):
+        tests = sorted(self.tests + command_tests(self.cfg), key=lambda t: t.name)
+        return build_cases(tests, self.cfg)
+
+    def state(self) -> dict:
+        d = self.dut
+        cases = []
+        if d:
+            for c in self.cases():
+                cases.append({"name": c.name, "test": c.desc.name, "suite": c.desc.suite,
+                              "dev": c.dev.name if c.dev else None, "help": c.desc.help,
+                              "args": c.desc.args, "arg_defaults": c.desc.arg_defaults(),
+                              "override_args": c.args, "expect": c.expect,
+                              "flags": [n for f, n in FLAG_NAMES.items() if c.desc.flags & f],
+                              "gated": c.skip_reason, "kind": "command" if c.desc.command else "board"})
+        keep = ("suites", "profiles", "overrides", "commands", "dashboard")
+        return {
+            "connected": bool(d), "error": self.error,
+            "port": getattr(d.t, "port", self.cfg["target"]["port"]) if d else self.cfg["target"]["port"],
+            "board": d.info if d else {},
+            "devices": [vars(x) for x in d.devices] if d else [],
+            "cases": cases, "poll": self.poll, "running": self.running,
+            "config": {k: self.cfg.get(k) for k in keep},
+            "config_file": self.cfg.get("_path"), "dash_file": self.cfg.get("_dash_path"),
+            "log_file": str(d.t.log.path) if d and d.t.log else None,
+            "csv_file": str(self.csv_path) if self.csv_path else None,
+            "last_results": self.last_results,
+        }
+
+    # ---- live readings -----------------------------------------------------
+    def _csv_row(self, ts: float, dev: str, values: dict) -> None:
+        if self._csv is None:
+            folder = Path(self.cfg["_root"]) / (self.cfg.get("debug_log") or "debug_log")
+            folder.mkdir(parents=True, exist_ok=True)
+            self.csv_path = folder / f"{dt.datetime.now():%Y-%m-%d_%H-%M-%S}_readings.csv"
+            f = open(self.csv_path, "a", newline="", encoding="utf-8")
+            self._csv = (f, csv.writer(f))
+            self._csv[1].writerow(["time", "device", "channel", "value"])
+        stamp = dt.datetime.fromtimestamp(ts).isoformat(timespec="milliseconds")
+        for k, v in values.items():
+            self._csv[1].writerow([stamp, dev, k, v])
+        self._csv[0].flush()
+
+    def poll_loop(self) -> None:
+        i = 0
+        while True:
+            p = self.poll
+            if not (p["enabled"] and self.dut and not self.running and p["devices"]):
+                time.sleep(0.1)
+                continue
+            devs = p["devices"]
+            dev = devs[i % len(devs)]
+            i += 1
+            t0 = time.monotonic()
+            with self.lock:
+                if not self.dut:
+                    continue
+                r = self.dut.run("sensor.read", {"dev": dev, "samples": int(p["samples"])}, 1000)
+            ts = time.time()
+            ev = {"type": "reading", "dev": dev, "t": ts, "status": r.status, "msg": r.msg, "values": r.values}
+            if r.status == "SKIP" and dev in p["devices"]:      # e.g. radio: no sample() -> stop polling it
+                p["devices"] = [d for d in p["devices"] if d != dev]
+                self.hub.publish({"type": "state"})
+            self.history.setdefault(dev, deque(maxlen=int(self.cfg["dashboard"].get("history", 600)))).append(ev)
+            if r.status == "PASS" and r.values:
+                self._csv_row(ts, dev, r.values)
+            self.hub.publish(ev)
+            # rate_hz is per device: a full sweep of all devices takes 1/rate_hz seconds
+            period = 1.0 / max(0.2, float(p["rate_hz"])) / max(1, len(devs))
+            time.sleep(max(0.0, period - (time.monotonic() - t0)))
+
+    # ---- tests -------------------------------------------------------------
+    def run_tests(self, body: dict) -> None:
+        import pytest  # noqa: F401  (outcome exceptions)
+        from _pytest.outcomes import OutcomeException, Skipped
+
+        from .plugin import SoarPlugin
+
+        cfg = dict(self.cfg)
+        if body.get("profile"):
+            cfg["suites"] = config_mod._merge(config_mod.DEFAULTS["suites"], cfg["profiles"][body["profile"]])
+        else:
+            cfg["suites"] = dict(cfg["suites"])
+        for g in ("destructive", "slow", "manual"):
+            if body.get(g):
+                cfg["suites"][g] = True
+        tests = sorted(self.tests + command_tests(cfg), key=lambda t: t.name)
+        cases = build_cases(tests, cfg, body.get("patterns") or None)
+        plugin = SoarPlugin(cfg, self.dut, cases)
+
+        self.running, self.stop_flag = True, threading.Event()
+        self.hub.publish({"type": "run", "phase": "start", "total": len(cases), "t": time.time()})
+        results, counts = [], {"PASS": 0, "FAIL": 0, "SKIP": 0}
+        try:
+            for c in cases:
+                if self.stop_flag.is_set():
+                    break
+                self.hub.publish({"type": "test", "name": c.name, "status": "RUNNING"})
+                t0 = time.monotonic()
+                status, msg = "PASS", ""
+                with self.lock:
+                    n_before = len(plugin.records)
+                    try:
+                        plugin.execute(c)
+                    except Skipped as e:
+                        status, msg = "SKIP", str(e.msg if hasattr(e, "msg") else e)
+                    except OutcomeException as e:
+                        status, msg = "FAIL", str(e.msg if hasattr(e, "msg") else e)
+                    except Exception as e:  # noqa: BLE001
+                        status, msg = "ERROR", f"{e.__class__.__name__}: {e}"
+                rec = plugin.records[n_before] if len(plugin.records) > n_before else {}
+                res = {"name": c.name, "status": status, "msg": msg, "ms": rec.get("ms", int((time.monotonic() - t0) * 1000)),
+                       "values": rec.get("values", {}), "expect": c.expect, "t": time.time()}
+                results.append(res)
+                counts["PASS" if status == "PASS" else "SKIP" if status == "SKIP" else "FAIL"] += 1
+                self.hub.publish({"type": "test", **res})
+        finally:
+            self.running = False
+            self.last_results = results
+            out = Path(cfg["_root"]) / cfg.get("report_dir", "test-reports")
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "last_run.json").write_text(json.dumps(
+                {"time": dt.datetime.now().isoformat(timespec="seconds"), "board": self.dut.info if self.dut else {},
+                 "source": "dashboard", "results": results}, indent=2))
+            self.hub.publish({"type": "run", "phase": "done", "counts": counts, "stopped": self.stop_flag.is_set(),
+                              "t": time.time()})
+
+    def send(self, line: str) -> None:
+        with self.lock:
+            if self.dut:
+                self.dut.t.write_line(line)
+
+    def save_config(self, body: dict) -> str:
+        path = config_mod.save_dashboard(self.cfg, body)
+        fresh = config_mod.load(self.cfg.get("_path"), None, {"target.port": self.cfg["target"]["port"]})
+        self.cfg.update({k: fresh[k] for k in config_mod.DASH_KEYS})
+        for k in ("rate_hz", "samples", "devices"):
+            if k in (body.get("dashboard") or {}):
+                self.poll[k] = body["dashboard"][k]
+        self.hub.publish({"type": "state"})
+        return str(path)
+
+
+def make_handler(board: Board, hub: Hub):
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a):          # quiet console
+            pass
+
+        def _json(self, obj, code=200):
+            data = json.dumps(obj, default=str).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _body(self) -> dict:
+            n = int(self.headers.get("Content-Length") or 0)
+            return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+        def do_GET(self):  # noqa: N802
+            u = urlparse(self.path)
+            if u.path == "/api/state":
+                return self._json(board.state())
+            if u.path == "/api/readings":
+                dev = parse_qs(u.query).get("dev", [""])[0]
+                return self._json(list(board.history.get(dev, [])))
+            if u.path == "/api/events":
+                return self._sse()
+            return self._static(u.path)
+
+        def do_POST(self):  # noqa: N802
+            u = urlparse(self.path)
+            try:
+                b = self._body()
+            except json.JSONDecodeError:
+                return self._json({"error": "body must be JSON"}, 400)
+            if u.path == "/api/poll":
+                for k in ("enabled", "rate_hz", "samples", "devices"):
+                    if k in b:
+                        board.poll[k] = b[k]
+                hub.publish({"type": "state"})
+                return self._json(board.poll)
+            if u.path == "/api/run":
+                if board.running:
+                    return self._json({"error": "a run is already in progress"}, 409)
+                if not board.dut:
+                    return self._json({"error": "board not connected"}, 409)
+                threading.Thread(target=board.run_tests, args=(b,), daemon=True).start()
+                return self._json({"ok": True})
+            if u.path == "/api/stop":
+                board.stop_flag.set()
+                return self._json({"ok": True})
+            if u.path == "/api/send":
+                board.send(str(b.get("line", "")))
+                return self._json({"ok": True})
+            if u.path == "/api/config":
+                try:
+                    return self._json({"ok": True, "saved_to": board.save_config(b)})
+                except Exception as e:  # noqa: BLE001
+                    return self._json({"error": str(e)}, 400)
+            if u.path == "/api/reconnect":
+                threading.Thread(target=board.connect, args=(b.get("port"),), daemon=True).start()
+                return self._json({"ok": True})
+            return self._json({"error": "not found"}, 404)
+
+        def _sse(self):
+            q = hub.subscribe()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+            try:
+                self.wfile.write(b": connected\n\n")
+                self.wfile.flush()
+                while True:
+                    try:
+                        ev = q.get(timeout=15)
+                        self.wfile.write(f"data: {json.dumps(ev, default=str)}\n\n".encode())
+                    except queue.Empty:
+                        self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                hub.unsubscribe(q)
+
+        def _static(self, path: str):
+            if not (DIST / "index.html").is_file():
+                msg = (b"<h1>soar-test dashboard not built yet</h1><p>Run once:</p>"
+                       b"<pre>cd dashboard\nnpm install\nnpm run build</pre><p>then reload this page. "
+                       b"The API is already running at <a href='/api/state'>/api/state</a>.</p>")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(msg)))
+                self.end_headers()
+                return self.wfile.write(msg)
+            rel = path.lstrip("/") or "index.html"
+            f = (DIST / rel).resolve()
+            if not str(f).startswith(str(DIST.resolve())) or not f.is_file():
+                f = DIST / "index.html"                          # SPA fallback
+            data = f.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", MIME.get(f.suffix, "application/octet-stream"))
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    return H
+
+
+def serve(cfg: dict, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> int:
+    hub = Hub()
+    board = Board(cfg, hub)
+    board.connect()
+    threading.Thread(target=board.poll_loop, daemon=True).start()
+    srv = ThreadingHTTPServer((host, port), make_handler(board, hub))
+    srv.daemon_threads = True
+    url = f"http://{host}:{port}/"
+    print(f"soar-test dashboard on {url}  (Ctrl+C to stop)")
+    if board.error:
+        print(f"  board: not connected - {board.error}")
+    else:
+        print(f"  board: {board.dut.info.get('board')} via {board.dut.t.port}")
+    if open_browser:
+        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+        if board.dut:
+            board.dut.close()
+    return 0

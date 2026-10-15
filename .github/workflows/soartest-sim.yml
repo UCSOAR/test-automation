@@ -21,3 +21,14 @@ jobs:
         shell: cmd
       - run: ./sts run --port sim -p smoke
         shell: bash
+  dashboard:                  # compiles the Svelte dashboard; the built site is kept as an artifact
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: dashboard } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: npm install
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with: { name: dashboard-dist, path: dashboard/dist }
