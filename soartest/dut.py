@@ -36,6 +36,7 @@ class TestDesc:
     cls: str = ""                                   # "" = one-off, else device class
     devices: list = field(default_factory=list)     # filled from @D lines
     command: object = None                          # CommandSpec for cmd.* tests
+    proto: object = None                            # ProtoSpec for proto.* tests
 
     @property
     def suite(self) -> str:

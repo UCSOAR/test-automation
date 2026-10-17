@@ -35,6 +35,7 @@ class Transport:
 
     def _pump(self, readline) -> None:
         buf = b""
+        idle = 0
         while True:
             try:
                 chunk = readline()
@@ -43,7 +44,14 @@ class Transport:
             if chunk is None:
                 break
             if not chunk:
+                # Firmware prints without a newline (e.g. "PROTO-INFO: Received PBB Command
+                # Message") would sit in the buffer forever: flush them after ~150 ms of quiet.
+                idle += 1
+                if buf and idle >= 3:
+                    self._rx(buf.decode("utf-8", "replace").rstrip())
+                    buf = b""
                 continue
+            idle = 0
             buf += chunk
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
@@ -79,7 +87,8 @@ class SerialTransport(Transport):
         super().__init__()
         import serial  # pyserial
         self.port = port
-        self.ser = serial.Serial(port, baud, timeout=0.05)
+        # serial_for_url: COM7, /dev/ttyACM0, or socket://host:port (e.g. `sts sim --tcp`)
+        self.ser = serial.serial_for_url(port, baud, timeout=0.05)
         self.ser.reset_input_buffer()
         threading.Thread(target=self._pump, args=(self._read,), daemon=True).start()
 
@@ -104,6 +113,7 @@ class PySimTransport(Transport):
         from .sim import SimBoard
         self.port = "sim"
         self.board = SimBoard()
+        self.board.emit = self._rx          # unsolicited lines, e.g. proto debug prints
         self._q.put("[boot] SOAR test firmware (python sim)")
 
     def _write(self, s: str) -> None:
@@ -173,4 +183,6 @@ def open_transport(port: str, baud: int) -> Transport:
         return SimTransport()
     if port == "auto":
         port = autodetect_port()
+    if port.startswith("tcp:"):                       # tcp:7000 -> socket://localhost:7000
+        port = "socket://localhost:" + port[4:]
     return SerialTransport(port, baud)

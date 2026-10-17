@@ -180,6 +180,9 @@ overrides:
 | `sts run cmd` | Every board debug command in `commands:` |
 | `sts dash` | Web dashboard: live sensors, readings log, tests, config |
 | `sts term` | Serial terminal, logged to `debug_log/` |
+| `sts sim` | The simulated board in this window, or on a COM port / TCP for Termite (`--com`, `--tcp`) |
+| `sts proto` | Protobuf terminal: wraps commands in SoarProto, shows bytes, expected vs actual |
+| `sts run proto --destructive` | Every named protobuf message in `proto.messages:` as a test |
 | `sts run -- -x -v` | Passes anything after `--` to pytest |
 
 Reports go to `test-reports/`: JUnit XML (for CI) and `last_run.json`, which holds
@@ -187,7 +190,7 @@ every measured value.
 
 ## Web dashboard (`sts dash`)
 
-A local web page for the bench, built with Svelte. It has four parts:
+A local web page for the bench, built with Svelte. It has five parts:
 
 - **All sensors:** live cards for every sensor (values, a sparkline, ok / alarm / stale)
   and a readings log of every sample from every sensor. You can filter the log by sensor
@@ -200,6 +203,14 @@ A local web page for the bench, built with Svelte. It has four parts:
   expected values. Profiles, the default selection and the board commands (`commands:`)
   are all editable here too.
 - **Terminal:** a live UART view with `>` / `<` markers and a box to type commands.
+- **Proto:** the protobuf terminal (see below): type `PBB_OPEN_MEV`, see the message,
+  the bytes and the expected reaction before sending; after sending, every expectation
+  gets a ✓ / ✗. Live protocol-UART traffic (sys_state, pressures, temperatures) below.
+
+The Tests and Terminal pages also have **quick test buttons**: UART, Flash, Sensors,
+Board commands and Protobuf, each showing its last result. Tick "allow flash
+write/erase & valves" to include `flash.write` / `flash.erase` / `flash.rw` and the
+valve messages.
 
 **Saving:** changes are saved to `soartest.dashboard.yaml` next to `soartest.yaml`.
 Sections in that file replace the same sections of `soartest.yaml`, so `./sts run`
@@ -273,6 +284,116 @@ sensor.whoami[mag] .......... FAIL  (1 ms)
 The terminal uses the limits in the firmware tables. `soartest.yaml` overrides
 only apply through `sts`. Only one program can have the COM port open, so close
 the terminal before running `sts`.
+
+## The simulator from a terminal (`sts sim`)
+
+`--port sim` is a simulated board written in Python (`soartest/sim.py`, plus
+`sim_proto.py` for the protocol UART). It answers like the real firmware: the test
+shell, `imu.read`, DebugTask commands (`sysinfo`, `ptc`, `openMEV`…) and SoarProto
+frames. `--port sim-c` runs the real `sts.c` compiled for your PC instead (needs gcc).
+
+To type at it like Termite:
+
+```sh
+./sts sim                       # right here in Git Bash: type help, imu.read, run flash…
+./sts sim --tcp 7000            # PuTTY: Connection type "Raw", localhost, port 7000
+./sts dash --port tcp:7000      # anything that takes --port can connect to it too
+```
+
+**Real Termite** needs a COM port. Install the free [com0com](https://sourceforge.net/projects/com0com/)
+virtual null-modem, which creates a linked pair (e.g. `COM10` ⇄ `COM11`):
+
+```sh
+./sts sim --com COM11           # the simulated board sits on COM11
+                                # Termite: open COM10, 115200, Append CR-LF
+./sts sim --com COM11 --proto-com COM13     # also the protocol UART (pair COM12 ⇄ COM13)
+./sts proto --port COM10 --proto-port COM12 # protobuf terminal against the simulated board
+```
+
+Everything typed and printed is logged to `debug_log/<time>_sim_<port>.log`.
+
+## Protobuf terminal and tests (`sts proto`, `proto:`)
+
+PlumbingBayBoard takes SoarProto commands on its protocol UART (USART1 "Conduit_DMB",
+**57600 8N1**). That's a separate UART from the debug one, so you need a USB-UART
+adapter on it. Every frame is built like this (from `SoarProto/ProtocolTask.cpp`):
+
+```
+COBS( [msg id 1 B] [protobuf payload] [CRC16-XMODEM over id+payload, 2 B little endian] ) 00
+      2 = ControlMessage   3 = CommandMessage   4 = TelemetryMessage
+```
+
+`sts proto` reads the `.proto` files from your repo (`proto.schema`), so new messages
+work without touching the tool. Type what you want to send:
+
+```
+proto> PBB_OPEN_MEV                              any enum value: the message is filled in
+proto> open_mev                                  a named message from soartest.yaml
+proto> CommandMessage pbb_command=PBB_CLOSE_MEV source=NODE_RCU
+proto> ControlMessage {"ping": {"ping_ack_id": 7}}
+proto> PBB_CLOSE_MEV corrupt=crc                 break it on purpose: crc | cobs | short
+proto> hex 03 08 04 00                           raw bytes
+```
+
+It prints what was sent (fields, protobuf bytes, the frame), what came back on **both**
+UARTs, and checks it against what the firmware should do:
+
+```
+sent     CommandMessage source=NODE_DMB target=NODE_PBB message_id=MSG_COMMAND source_sequence_num=1 pbb_command{command_enum=PBB_OPEN_MEV}
+  protobuf  08 04 10 05 18 03 20 01 32 02 08 01
+  frame     id=03 | payload | crc=34CC -> COBS -> 00
+  wire      10 03 08 04 10 05 18 03 20 01 32 02 08 01 cc 34 00  (17 bytes)
+observed (604 ms)
+  debug  < PROTO-INFO: Received PBB Command Messageclosed
+expected (from firmware)
+  PASS  debug UART shows: Received PBB Command Message  (seen)
+  PASS  reply frame: none  (no reply)
+  LOOK  board does: MEV servo OPENS (TIM8 CH4, CCR4=109) ...  (check by eye)
+PASS
+```
+
+What the firmware does, and so what is expected (`protolink.predict()`):
+
+| You send | Debug UART | Reply frame | Board |
+|---|---|---|---|
+| `PBB_OPEN_MEV` / `PBB_CLOSE_MEV` from NODE_DMB to NODE_PBB | `PROTO-INFO: Received PBB Command Message` | none (PBB doesn't ACK) | MEV moves |
+| same, from another source or to another target | nothing | none | ignored |
+| a DMB / RCU / SOB command | nothing | none | ignored |
+| a Control or Telemetry message | nothing | none | ignored (empty handler) |
+| bad CRC | `Message Checksum Invalid!` | ControlMessage nack | rejected |
+| bad COBS | `COBS Decode Failed` | ControlMessage nack | rejected |
+| fewer than 4 bytes | nothing | none | dropped |
+
+The board also sends `sys_state` and pressure / temperature telemetry about once a second.
+Those are shown separately and never count as a reply.
+
+Named messages in `soartest.yaml` become terminal shortcuts, dashboard buttons and
+tests (`sts run proto`). Anything you don't specify is taken from the table above:
+
+```yaml
+proto:
+  port: COM8                # the USB-UART on USART1
+  baud: 57600
+  schema: Components/SoarProtocol/SoarProto
+  as: NODE_DMB              # we act as the DMB
+  to: NODE_PBB
+  messages:
+    valves:
+      destructive: true     # moves the MEV: needs --destructive
+      open_mev:  PBB_OPEN_MEV
+      close_mev: {send: PBB_CLOSE_MEV, debug: "Received PBB Command Message", reply: none}
+    robustness:
+      bad_crc:      {send: PBB_CLOSE_MEV, corrupt: crc}   # expects "Checksum Invalid" + NACK
+      wrong_source: {send: PBB_OPEN_MEV, as: NODE_RCU}    # expects: ignored
+```
+
+`debug:` is text that must appear on the debug UART, `debug_not:` text that must not,
+`reply:` is `none`, `ack`, `nack` or a frame kind like `TelemetryMessage.presspbb`, and
+`effect:` is shown to the person at the bench. With `--port sim` the protocol UART is
+simulated too, so all of this runs without hardware (and in CI).
+
+> **Firmware note:** `MEV.cpp` prints `closed` in `OpenMEV()` and `opened` in
+> `CloseMEV()`. The labels are swapped. The simulator copies that on purpose.
 
 ## Testing the board's own commands (`commands:`)
 

@@ -11,6 +11,10 @@ One process owns the serial port. The browser talks to it over:
   POST /api/send             {line}  raw line to the board (terminal)
   POST /api/config           {suites, profiles, overrides, commands, dashboard} -> saved
   POST /api/reconnect        {port?}
+  GET  /api/proto            protocol UART: port, catalogue (named messages + expectations), recent frames
+  POST /api/proto/preview    {text} -> encoded message + bytes + what should happen (nothing sent)
+  POST /api/proto/send       {text} -> one exchange: sent, observed on both UARTs, checks
+  POST /api/proto/connect    {port}  reopen the protocol UART (COM8, sim, none)
 
 Static files (the built Svelte app) are served from dashboard/dist.
 """
@@ -31,6 +35,8 @@ from urllib.parse import parse_qs, urlparse
 
 from . import config as config_mod
 from .commands import as_tests as command_tests
+from .proto import ProtoError
+from .protolink import as_tests as proto_tests, open_proto
 from .dut import FLAG_NAMES, Dut
 from .seriallog import open_log
 from .selection import build_cases
@@ -83,6 +89,8 @@ class Board:
         self.last_results: list[dict] = []
         self.csv_path: Path | None = None
         self._csv = None
+        self.proto = None                   # ProtoLink (protocol UART) or None
+        self.proto_error = ""
 
     # ---- connection --------------------------------------------------------
     def connect(self, port: str | None = None) -> None:
@@ -105,11 +113,37 @@ class Board:
                 self.error = str(e) or e.__class__.__name__
             if self.dut and not self.poll["devices"]:
                 self.poll["devices"] = [d.name for d in self.dut.devices if d.cls == "sensor"]
+            self.connect_proto()
         self.hub.publish({"type": "state"})
+
+    def connect_proto(self, port: str | None = None) -> None:
+        if self.proto:
+            self.proto.close()
+            self.proto = None
+        if port is not None:
+            self.cfg["proto"]["port"] = port
+        try:
+            self.proto = open_proto(self.cfg, self.dut.t if self.dut else None)
+            self.proto_error = "" if self.proto else "proto.port not set (soartest.yaml or the Proto tab)"
+        except BaseException as e:          # noqa: BLE001
+            self.proto_error = str(e) or e.__class__.__name__
+        if self.proto:
+            self.proto.listeners.append(lambda ev: self.hub.publish(ev))
+
+    def proto_state(self) -> dict:
+        p = self.proto
+        out = {"connected": bool(p), "error": self.proto_error, "port": self.cfg["proto"].get("port"),
+               "baud": self.cfg["proto"].get("baud"), "as": self.cfg["proto"].get("as"), "to": self.cfg["proto"].get("to")}
+        if p:
+            out.update(catalogue=p.catalogue(), enums=p.codec.enum_values(), wrappers=list(p.codec.ids),
+                       nodes=list(p.codec.s.enums["Node"].values) if "Node" in p.codec.s.enums else [],
+                       schema=sorted({str(Path(f).parent) for f in p.codec.s.files}),
+                       log_file=str(p.log.path) if p.log else None, recent=list(p.recent)[-150:])
+        return out
 
     # ---- state -------------------------------------------------------------
     def cases(self):
-        tests = sorted(self.tests + command_tests(self.cfg), key=lambda t: t.name)
+        tests = sorted(self.tests + command_tests(self.cfg) + proto_tests(self.cfg), key=lambda t: t.name)
         return build_cases(tests, self.cfg)
 
     def state(self) -> dict:
@@ -122,7 +156,8 @@ class Board:
                               "args": c.desc.args, "arg_defaults": c.desc.arg_defaults(),
                               "override_args": c.args, "expect": c.expect,
                               "flags": [n for f, n in FLAG_NAMES.items() if c.desc.flags & f],
-                              "gated": c.skip_reason, "kind": "command" if c.desc.command else "board"})
+                              "gated": c.skip_reason,
+                              "kind": "command" if c.desc.command else "proto" if c.desc.proto else "board"})
         keep = ("suites", "profiles", "overrides", "commands", "dashboard")
         return {
             "connected": bool(d), "error": self.error,
@@ -130,11 +165,12 @@ class Board:
             "board": d.info if d else {},
             "devices": [vars(x) for x in d.devices] if d else [],
             "cases": cases, "poll": self.poll, "running": self.running,
-            "config": {k: self.cfg.get(k) for k in keep},
+            "config": {**{k: self.cfg.get(k) for k in keep}, "proto_messages": self.cfg["proto"].get("messages") or {}},
             "config_file": self.cfg.get("_path"), "dash_file": self.cfg.get("_dash_path"),
             "log_file": str(d.t.log.path) if d and d.t.log else None,
             "csv_file": str(self.csv_path) if self.csv_path else None,
             "last_results": self.last_results,
+            "proto": {"connected": bool(self.proto), "port": self.cfg["proto"].get("port"), "error": self.proto_error},
         }
 
     # ---- live readings -----------------------------------------------------
@@ -194,9 +230,9 @@ class Board:
         for g in ("destructive", "slow", "manual"):
             if body.get(g):
                 cfg["suites"][g] = True
-        tests = sorted(self.tests + command_tests(cfg), key=lambda t: t.name)
+        tests = sorted(self.tests + command_tests(cfg) + proto_tests(cfg), key=lambda t: t.name)
         cases = build_cases(tests, cfg, body.get("patterns") or None)
-        plugin = SoarPlugin(cfg, self.dut, cases)
+        plugin = SoarPlugin(cfg, self.dut, cases, self.proto)
 
         self.running, self.stop_flag = True, threading.Event()
         self.hub.publish({"type": "run", "phase": "start", "total": len(cases), "t": time.time()})
@@ -243,7 +279,11 @@ class Board:
     def save_config(self, body: dict) -> str:
         path = config_mod.save_dashboard(self.cfg, body)
         fresh = config_mod.load(self.cfg.get("_path"), None, {"target.port": self.cfg["target"]["port"]})
-        self.cfg.update({k: fresh[k] for k in config_mod.DASH_KEYS})
+        self.cfg.update({k: fresh[k] for k in config_mod.DASH_KEYS if k in fresh})
+        self.cfg["proto"]["messages"] = fresh["proto"]["messages"]
+        if self.proto:
+            from .protolink import parse as parse_proto
+            self.proto.specs = {x.short: x for x in parse_proto(self.cfg["proto"]["messages"])}
         for k in ("rate_hz", "samples", "devices"):
             if k in (body.get("dashboard") or {}):
                 self.poll[k] = body["dashboard"][k]
@@ -286,6 +326,8 @@ def make_handler(board: Board, hub: Hub):
             if u.path == "/api/readings":
                 dev = parse_qs(u.query).get("dev", [""])[0]
                 return self._json(list(board.history.get(dev, [])))
+            if u.path == "/api/proto":
+                return self._json(board.proto_state())
             if u.path == "/api/events":
                 return self._sse(parse_qs(u.query).get("raw", ["0"])[0] == "1")
             return self._static(u.path)
@@ -320,9 +362,33 @@ def make_handler(board: Board, hub: Hub):
                     return self._json({"ok": True, "saved_to": board.save_config(b)})
                 except Exception as e:  # noqa: BLE001
                     return self._json({"error": str(e)}, 400)
+            if u.path.startswith("/api/proto/"):
+                return self._proto(u.path.rsplit("/", 1)[1], b)
             if u.path == "/api/reconnect":
                 threading.Thread(target=board.connect, args=(b.get("port"),), daemon=True).start()
                 return self._json({"ok": True})
+            return self._json({"error": "not found"}, 404)
+
+        def _proto(self, action: str, b: dict):
+            if action == "connect":
+                with board.lock:
+                    board.connect_proto(str(b.get("port") or "none"))
+                hub.publish({"type": "state"})
+                return self._json(board.proto_state())
+            if not board.proto:
+                return self._json({"error": board.proto_error or "protocol UART not open"}, 409)
+            text = str(b.get("text", "")).strip()
+            if not text:
+                return self._json({"error": "nothing to send"}, 400)
+            try:
+                if action == "preview":
+                    return self._json(board.proto.preview(text))
+                if action == "send":
+                    ex = board.proto.send(text)
+                    hub.publish({"type": "exchange", **ex})
+                    return self._json(ex)
+            except (ProtoError, ValueError) as e:
+                return self._json({"error": str(e)}, 400)
             return self._json({"error": "not found"}, 404)
 
         def _sse(self, raw: bool = False):
@@ -404,6 +470,8 @@ def serve(cfg: dict, host: str = "127.0.0.1", port: int = 8765, open_browser: bo
         pass
     finally:
         srv.server_close()
+        if board.proto:
+            board.proto.close()
         if board.dut:
             board.dut.close()
     return 0

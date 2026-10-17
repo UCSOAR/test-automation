@@ -11,6 +11,11 @@ jobs:
       - run: pip install -e .
       - run: pytest -q tests
       - run: soartest run --port sim-c --destructive --slow
+      - name: protobuf tests + terminal (template messages, simulated PBB)
+        run: |
+          cp soartest/templates/soartest.yaml /tmp/soartest.yaml
+          soartest run -c /tmp/soartest.yaml --port sim proto --destructive
+          printf 'PBB_OPEN_MEV\nSYS_RESET corrupt=crc\nexit\n' | soartest proto -c /tmp/soartest.yaml --port sim
   windows:                    # the same launcher the team uses
     runs-on: windows-latest
     steps:

@@ -216,6 +216,16 @@ class SimBoard:
     def __init__(self):
         self.tests = {t[0]: t for t in TESTS}
         self.devs = {"sensor": SENSORS, "flash": FLASHES}
+        self.mev_open = False
+        self.emit = None                # set by the transport: push unsolicited lines (proto debug prints)
+        self.pbb = None                 # SimPBB: the protobuf UART side, created on demand
+
+    def proto_port(self):
+        """The simulated protocol UART (USART1 'Conduit_DMB') of this same board."""
+        if self.pbb is None:
+            from .sim_proto import SimPBB
+            self.pbb = SimPBB(self)
+        return self.pbb
 
     def handle(self, line: str) -> list[str]:
         line = line.strip()
@@ -398,6 +408,9 @@ class SimBoard:
             return ["Debug 'Pressure Transducer' Sample and Output Received", "PT1: 14.7 psi"]
         if msg == "tct":
             return ["Debug 'Thermocouple' Sampling Temperature Reading", "TC1: 22.5 C  TC2: 22.8 C"]
-        if msg in ("openMEV", "closeMEV", "s", "i", "o", "e"):
+        if msg in ("openMEV", "closeMEV"):            # MEV.cpp prints these labels swapped
+            self.mev_open = msg == "openMEV"
+            return ["closed" if self.mev_open else "opened"]
+        if msg in ("s", "i", "o", "e"):
             return []                                  # silent on the real board too
         return [f"Debug, unknown command: {msg}"]

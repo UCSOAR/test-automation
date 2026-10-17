@@ -31,8 +31,8 @@ class Case:
         if self.dev:
             k.append(self.dev.name)
             k.append(f"{self.dev.name}.{parts[-1]}")   # imu.read
-        if self.desc.command is not None:
-            k.append(parts[-1])                    # "sysinfo"
+        if self.desc.command is not None or getattr(self.desc, "proto", None) is not None:
+            k.append(parts[-1])                    # "sysinfo", "open_mev"
         return k
 
 

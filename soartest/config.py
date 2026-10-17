@@ -9,7 +9,7 @@ import yaml
 
 CONFIG_NAME = "soartest.yaml"
 DASH_NAME = "soartest.dashboard.yaml"     # written by `sts dash`; sections here replace soartest.yaml's
-DASH_KEYS = ("suites", "profiles", "overrides", "commands", "dashboard")
+DASH_KEYS = ("suites", "profiles", "overrides", "commands", "dashboard", "proto_messages")
 TEMPLATE = Path(__file__).parent / "templates" / CONFIG_NAME
 
 DEFAULTS: dict[str, Any] = {
@@ -28,6 +28,9 @@ DEFAULTS: dict[str, Any] = {
     "tests_dir": None,
     "report_dir": "test-reports",
     "debug_log": "debug_log",       # folder for timestamped UART logs; false = off
+    # protocol UART (SoarProto frames). port: null = sim when target.port is sim, else off
+    "proto": {"port": None, "baud": 57600, "schema": None, "as": "NODE_DMB", "to": "NODE_PBB",
+              "wait_ms": 600, "messages": {}},
     "dashboard": {"rate_hz": 5, "samples": 1, "devices": [], "history": 600, "alarms": {}},
 }
 
@@ -68,6 +71,9 @@ def load(path: str | None = None, profile: str | None = None, cli: dict | None =
         cfg["suites"] = _merge(DEFAULTS["suites"], cfg["profiles"][profile])
     cfg["_profile"] = profile
 
+    if "proto_messages" in (saved if dash.is_file() else {}):  # dashboard edits of proto.messages
+        cfg["proto"]["messages"] = saved["proto_messages"]
+
     for k, v in (cli or {}).items():          # dotted keys: {"target.port": "sim"}
         if v is None:
             continue
@@ -76,6 +82,8 @@ def load(path: str | None = None, profile: str | None = None, cli: dict | None =
         for p in parents:
             node = node.setdefault(p, {})
         node[leaf] = v
+    if cfg["proto"].get("port") in (None, "") and str(cfg["target"]["port"]).startswith("sim"):
+        cfg["proto"]["port"] = "sim"
     return cfg
 
 

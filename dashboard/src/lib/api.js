@@ -18,5 +18,9 @@ export const api = {
   stop: () => req('POST', '/api/stop', {}),
   send: (line) => req('POST', '/api/send', { line }),
   saveConfig: (sections) => req('POST', '/api/config', sections),
+  proto: () => req('GET', '/api/proto'),
+  protoPreview: (text) => req('POST', '/api/proto/preview', { text }),
+  protoSend: (text) => req('POST', '/api/proto/send', { text }),
+  protoConnect: (port) => req('POST', '/api/proto/connect', { port }),
   reconnect: (port) => req('POST', '/api/reconnect', port ? { port } : {})
 };

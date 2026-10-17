@@ -28,8 +28,10 @@ static void debugtask(const char *msg)
     else if (!strcmp(msg, "blinkled")) printf("Debug 'LED blink' command requested\r\n");
     else if (!strcmp(msg, "ptc")) printf("Debug 'Pressure Transducer' Sample and Output Received\r\nPT1: 14.7 psi\r\n");
     else if (!strcmp(msg, "tct")) printf("Debug 'Thermocouple' Sampling Temperature Reading\r\nTC1: 22.5 C  TC2: 22.8 C\r\n");
-    else if (!strcmp(msg, "openMEV") || !strcmp(msg, "closeMEV") || !strcmp(msg, "s") ||
-             !strcmp(msg, "i") || !strcmp(msg, "o") || !strcmp(msg, "e")) { /* silent */ }
+    /* MEV.cpp prints these labels swapped (OpenMEV prints "closed"); mirrored here */
+    else if (!strcmp(msg, "openMEV")) printf("closed\r\n");
+    else if (!strcmp(msg, "closeMEV")) printf("opened\r\n");
+    else if (!strcmp(msg, "s") || !strcmp(msg, "i") || !strcmp(msg, "o") || !strcmp(msg, "e")) { /* silent */ }
     else printf("Debug, unknown command: %s\r\n", msg);
     fflush(stdout);
 }

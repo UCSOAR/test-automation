@@ -6,6 +6,7 @@
   import SensorPage from './pages/SensorPage.svelte';
   import Tests from './pages/Tests.svelte';
   import Terminal from './pages/Terminal.svelte';
+  import Proto from './pages/Proto.svelte';
 
   function loadTab() {
     try { return localStorage.getItem('soar.tab') || 'sensors'; } catch { return 'sensors'; }
@@ -69,6 +70,9 @@
     {:else if failing}<span class="pill FAIL">{failing}</span>{/if}
   </button>
   <button class:active={tab === 'terminal'} onclick={() => (tab = 'terminal')}>Terminal</button>
+  <button class:active={tab === 'proto'} onclick={() => (tab = 'proto')}>
+    Proto{#if app.st?.proto && !app.st.proto.connected}<span class="pill idle">off</span>{/if}
+  </button>
 </nav>
 
 <main>
@@ -78,6 +82,8 @@
     {#key tab}<SensorPage dev={tab.slice(4)} />{/key}
   {:else if tab === 'tests'}
     <Tests />
+  {:else if tab === 'proto'}
+    <Proto />
   {:else}
     <Terminal />
   {/if}

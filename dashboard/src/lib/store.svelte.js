@@ -11,7 +11,7 @@ const MAX_LINES = 3000;
 const MAX_LOG = 5000;
 const FRAME_MS = 125;
 
-const buf = { readings: new Map(), log: [], lines: [] };
+const buf = { readings: new Map(), log: [], lines: [], frames: [], exchanges: [] };
 
 export const app = $state({
   st: null,            // last /api/state
@@ -54,6 +54,15 @@ export function uartLines(n = Infinity) {
 }
 export function uartCount() { app.tick; return buf.lines.length; }
 export function clearLines() { buf.lines.length = 0; app.tick++; }
+/** Protocol-UART frames (both directions), oldest first. */
+export function protoFrames(n = Infinity) {
+  app.tick;
+  return n >= buf.frames.length ? buf.frames.slice() : buf.frames.slice(buf.frames.length - n);
+}
+/** Proto terminal exchanges, newest first. */
+export function protoExchanges() { app.tick; return buf.exchanges.slice().reverse(); }
+export function clearProto() { buf.frames.length = 0; buf.exchanges.length = 0; app.tick++; }
+export function seedFrames(list) { if (!buf.frames.length && list?.length) { buf.frames.push(...list); bump(); } }
 
 let refreshTimer = null;
 function refreshSoon() {
@@ -95,6 +104,14 @@ function onEvent(ev) {
     }
     case 'line':
       pushCapped(buf.lines, ev, MAX_LINES);
+      bump();
+      break;
+    case 'frame':
+      pushCapped(buf.frames, ev, 1000);
+      bump();
+      break;
+    case 'exchange':
+      pushCapped(buf.exchanges, ev, 100);
       bump();
       break;
     case 'test':

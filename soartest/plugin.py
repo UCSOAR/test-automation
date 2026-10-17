@@ -14,8 +14,9 @@ from .selection import Case
 
 
 class SoarPlugin:
-    def __init__(self, cfg: dict, dut: Dut, cases: list[Case]):
+    def __init__(self, cfg: dict, dut: Dut, cases: list[Case], proto=None):
         self.cfg, self.board, self.cases = cfg, dut, cases
+        self.proto = proto                      # ProtoLink for proto.* tests (or None)
         self.session_state: dict = {}
         self.records: list[dict] = []
 
@@ -46,6 +47,8 @@ class SoarPlugin:
             pytest.skip(case.skip_reason)
         if case.desc.command is not None:
             return self._execute_command(case)
+        if case.desc.proto is not None:
+            return self._execute_proto(case)
 
         args = {**case.desc.arg_defaults(), **case.args}
         if case.dev:
@@ -98,6 +101,30 @@ class SoarPlugin:
             reply = "\n".join(f"    | {l}" for l in res.values["reply"].splitlines()) or "    | (no reply)"
             pytest.fail(f"command check failed: {res.msg}\n  sent:   {c.send!r}\n"
                         f"  wanted: {case.desc.help}\n  reply ({res.ms} ms):\n{reply}", pytrace=False)
+
+    def _execute_proto(self, case: Case) -> None:
+        s = case.desc.proto
+        if self.proto is None:
+            pytest.skip("no protocol UART: set proto.port in soartest.yaml (or --proto-port)")
+        ex = self.proto.send(s.short)
+        self.records.append({"name": case.name, "test": case.desc.name, "dev": None, "status": ex["status"],
+                             "ms": ex["ms"], "msg": "; ".join(f"{c['want']}: {c['detail']}" for c in ex["checks"]
+                                                              if c["status"] == "fail"),
+                             "args": {"send": s.send}, "values": {"wire": ex["sent"]["parts"].get("wire", "")},
+                             "expect": case.desc.help})
+        from .protolink import summary
+        lines = [f"  sent:   {ex['sent']['wrapper']} {summary(ex['sent']['fields'])}",
+                 f"  wire:   {ex['sent']['parts'].get('wire', '')}"]
+        for c in ex["checks"]:
+            mark = {"pass": "ok", "fail": "x ", "manual": "? ", "unchecked": "- "}[c["status"]]
+            lines.append(f"  {mark} {c['what']}: {c['want']}  ({c['detail']})")
+        lines += [f"  debug | {l}" for l in (ex["debug"] or [])[-6:]]
+        lines += [f"  frame | {f['kind']} {f['text']}" for f in ex["frames"] if not f["kind"].startswith(
+            ("ControlMessage.sys_state", "TelemetryMessage"))][-6:]
+        if ex["status"] == "FAIL":
+            pytest.fail("proto check failed:\n" + "\n".join(lines), pytrace=False)
+        if ex["status"] == "SKIP":
+            pytest.skip("nothing could be checked automatically (connect the debug UART too)")
 
     # ---- reporting -------------------------------------------------------
     def pytest_sessionfinish(self, session, exitstatus):

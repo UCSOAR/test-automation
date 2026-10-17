@@ -5,7 +5,9 @@
   soartest run    [-p smoke] [PATTERN ...] [--destructive]
   soartest term                      serial terminal, logged to debug_log/
   soartest dash                      web dashboard (live sensors, tests, config)
-  Add --port sim to any command to use the host simulator (no hardware).
+  soartest proto                     protobuf terminal: wrap a command in SoarProto, see what happens
+  soartest sim  [--com COM11]        run the simulated board as a "UART" (Termite, PuTTY, ...)
+  Add --port sim to any command to use the simulator (no hardware).
 """
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ from . import config as config_mod
 from .dut import Dut, DutError
 from .hooks import load_hook_files
 from .commands import as_tests as command_tests
+from .protolink import as_tests as proto_tests
 from .selection import build_cases, expand
 from .seriallog import open_log
 from .transport import open_transport
@@ -34,10 +37,11 @@ def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--port", help="serial port, 'auto', or 'sim'")
     p.add_argument("--baud", type=int)
     p.add_argument("-p", "--profile", help="named profile from soartest.yaml")
+    p.add_argument("--proto-port", help="protocol UART (SoarProto frames): COM port, 'sim' or 'none'")
 
 
 def _load(a) -> dict:
-    cli = {"target.port": a.port, "target.baud": a.baud}
+    cli = {"target.port": a.port, "target.baud": a.baud, "proto.port": getattr(a, "proto_port", None)}
     for flag in ("destructive", "slow", "manual"):
         if getattr(a, flag, False):
             cli[f"suites.{flag}"] = True
@@ -96,7 +100,7 @@ def cmd_list(a) -> int:
     cfg = _load(a)
     dut = _connect(cfg, "list")
     try:
-        tests = sorted(dut.list_tests() + command_tests(cfg), key=lambda t: t.name)
+        tests = sorted(dut.list_tests() + command_tests(cfg) + proto_tests(cfg), key=lambda t: t.name)
         devices = dut.devices
     finally:
         dut.close()
@@ -157,7 +161,7 @@ def cmd_run(a, passthrough: list[str]) -> int:
     load_hook_files(cfg.get("hooks"), cfg["_root"])
     try:
         dut = _connect(cfg)
-        tests = sorted(dut.list_tests() + command_tests(cfg), key=lambda t: t.name)
+        tests = sorted(dut.list_tests() + command_tests(cfg) + proto_tests(cfg), key=lambda t: t.name)
     except DutError as e:
         print(f"{C['r']}{e}{C['x']}")
         return 3
@@ -175,13 +179,22 @@ def cmd_run(a, passthrough: list[str]) -> int:
     args = [*targets, "-q", "-rfEs", "-p", "no:cacheprovider",
             f"--junitxml={report / f'soartest-{stamp}.xml'}", "-o", "junit_family=xunit1",
             "--rootdir", str(Path(__file__).parent), *passthrough]
-    plugin = SoarPlugin(cfg, dut, cases)
+    link = None
+    if any(c.desc.proto is not None and not c.skip_reason for c in cases):
+        from .protolink import open_proto
+        try:
+            link = open_proto(cfg, dut.t)
+        except Exception as e:                  # noqa: BLE001 - proto tests will SKIP
+            print(f"{C['y']}protocol UART not opened: {e}{C['x']}")
+    plugin = SoarPlugin(cfg, dut, cases, link)
     cwd = os.getcwd()
     try:
         os.chdir(Path(__file__).parent)          # short, stable test ids in output
         rc = pytest.main(args, plugins=[plugin])
     finally:
         os.chdir(cwd)
+        if link:
+            link.close()
         dut.close()
     print(f"{C['d']}reports: {report}/soartest-{stamp}.xml, {report}/last_run.json{C['x']}")
     return int(rc)
@@ -230,6 +243,18 @@ def cmd_term(a) -> int:
     return 0
 
 
+def cmd_proto(a) -> int:
+    from .proto_term import run_terminal
+    cfg = _load(a)
+    return run_terminal(cfg, C, debug=not a.no_debug, chatter=a.chatter)
+
+
+def cmd_sim(a) -> int:
+    from .simport import serve_sim
+    cfg = _load(a)
+    return serve_sim(cfg, C, com=a.com, tcp=a.tcp, proto_com=a.proto_com, proto_tcp=a.proto_tcp)
+
+
 def cmd_dash(a) -> int:
     from .dashboard_server import serve
     cfg = _load(a)
@@ -263,6 +288,18 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("term", help="serial terminal (like Termite) that logs to debug_log/")
     _common(p)
 
+    p = sub.add_parser("proto", help="protobuf terminal: send SoarProto commands, see the expected vs actual result")
+    _common(p)
+    p.add_argument("--no-debug", action="store_true", help="don't open the debug UART (no debug-line checks)")
+    p.add_argument("--chatter", action="store_true", help="print periodic telemetry / sys_state frames too")
+
+    p = sub.add_parser("sim", help="serve the simulated board on a COM port / TCP so Termite etc. can talk to it")
+    _common(p)
+    p.add_argument("--com", help="serve the debug UART on this COM port (one end of a com0com pair)")
+    p.add_argument("--tcp", type=int, help="serve the debug UART on this TCP port (PuTTY raw, --port tcp:N)")
+    p.add_argument("--proto-com", help="serve the protocol UART (SoarProto frames) on this COM port")
+    p.add_argument("--proto-tcp", type=int, help="serve the protocol UART on this TCP port")
+
     p = sub.add_parser("run", help="run tests (extra pytest args after --)")
     _common(p)
     p.add_argument("patterns", nargs="*", help="suite/test globs (default: suites.include)")
@@ -283,6 +320,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_term(a)
     if a.cmd == "dash":
         return cmd_dash(a)
+    if a.cmd == "proto":
+        return cmd_proto(a)
+    if a.cmd == "sim":
+        return cmd_sim(a)
     return cmd_run(a, passthrough)
 
 

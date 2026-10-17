@@ -19,4 +19,4 @@ soartest = "soartest.cli:main"
 packages = ["soartest", "soartest._tests"]
 
 [tool.setuptools.package-data]
-soartest = ["templates/*.yaml"]
+soartest = ["templates/*.yaml", "soarproto/*.proto"]

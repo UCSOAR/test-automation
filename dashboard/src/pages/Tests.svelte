@@ -3,6 +3,7 @@
   import { api } from '../lib/api.js';
   import { fmt, splitList } from '../lib/util.js';
   import { flatten, rebuild } from '../lib/commands.js';
+  import QuickTests from '../lib/QuickTests.svelte';
 
   // ---- run controls --------------------------------------------------------
   let profile = $state('');
@@ -135,6 +136,7 @@
         {:else}Last run: <b class="ok">{app.run.counts.PASS} passed</b> · <b class="bad">{app.run.counts.FAIL} failed</b> · {app.run.counts.SKIP} skipped{/if}
       </div>
     {/if}
+    <QuickTests />
     <p class="muted hint">Gated tests (destructive / slow / manual) only run when their box is ticked or the profile allows them. Click a test to change its inputs and limits.</p>
   </section>
 

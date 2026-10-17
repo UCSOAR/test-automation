@@ -199,6 +199,11 @@ def test_dashboard_backend(tmp_path, monkeypatch):
     try:
         st = get("/api/state")
         assert st["connected"] and any(c["name"] == "sensor.read[imu]" for c in st["cases"])
+        assert get("/api/proto")["connected"]                       # --port sim => simulated protocol UART
+        pv = post("/api/proto/preview", {"text": "PBB_CLOSE_MEV"})
+        assert pv["expect"]["debug"] == ["Received PBB Command Message"]
+        ex = post("/api/proto/send", {"text": "PBB_CLOSE_MEV corrupt=crc"})
+        assert ex["status"] == "PASS" and any(f["kind"] == "ControlMessage.nack" for f in ex["frames"])
         post("/api/poll", {"enabled": True, "rate_hz": 10, "devices": ["imu"]})
         time.sleep(0.6)
         post("/api/poll", {"enabled": False})
@@ -222,3 +227,80 @@ def test_dashboard_backend(tmp_path, monkeypatch):
     finally:
         srv.shutdown()
         board.dut.close()
+
+
+# ---- protobuf (SoarProto) ------------------------------------------------------
+def test_proto_codec_roundtrip():
+    from soartest.proto import Codec, Schema, cobs_decode, cobs_encode, crc16_xmodem, unframe
+    assert crc16_xmodem(b"123456789") == 0x31C3                       # CRC-16/XMODEM check value
+    assert cobs_encode(b"\x11\x22\x00\x33") == b"\x03\x11\x22\x02\x33"
+    for blob in (bytes(i % 256 for i in range(600)), b"\x01" * 254, b"\x01" * 255, b"", b"\x00\x00"):
+        assert cobs_decode(cobs_encode(blob)) == blob
+    c = Codec(Schema.load())
+    o = c.build("PBB_OPEN_MEV")
+    assert o.wrapper == "CommandMessage" and o.fields["pbb_command"] == {"command_enum": "PBB_OPEN_MEV"}
+    assert o.fields["source"] == "NODE_DMB" and o.fields["target"] == "NODE_PBB"
+    f = unframe(o.wire[:-1])
+    assert f.msg_id == 3 and not f.error and f.payload == o.payload
+    assert "CRC" in unframe(c.build("PBB_OPEN_MEV corrupt=crc").wire[:-1]).error
+    j = c.build('ControlMessage {"ping": {"ping_ack_id": 7}} source=NODE_RCU')
+    assert j.fields["ping"] == {"ping_ack_id": 7} and j.fields["source"] == "NODE_RCU"
+    neg = c.build("TelemetryMessage baro.baro_pressure=-5")
+    assert c.s.decode("TelemetryMessage", neg.payload)["baro"]["baro_pressure"] == -5
+
+
+@pytest.mark.parametrize("name", ["valves.open_mev", "valves.close_mev", "robustness.bad_crc", "robustness.bad_cobs",
+                                  "robustness.too_short", "robustness.wrong_source", "robustness.ping"])
+def test_proto_template_messages_against_sim(name, tmp_path, monkeypatch):
+    from soartest.protolink import open_proto
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(config.TEMPLATE, tmp_path / "soartest.yaml")
+    cfg = config.load(cli={"target.port": "sim"})
+    t = open_transport("sim", 0)
+    link = open_proto(cfg, t)
+    try:
+        ex = link.send(name)
+        assert ex["status"] == "PASS", ex["checks"]
+    finally:
+        link.close()
+        t.close()
+
+
+def test_proto_wrong_expectation_fails(tmp_path, monkeypatch):
+    from soartest.protolink import open_proto
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "soartest.yaml").write_text(
+        "proto:\n  messages:\n    wants_ack: {send: PBB_OPEN_MEV, reply: ack}\n")
+    cfg = config.load(cli={"target.port": "sim"})
+    t = open_transport("sim", 0)
+    link = open_proto(cfg, t)
+    try:
+        ex = link.send("wants_ack")
+        assert ex["status"] == "FAIL"                     # PBB never ACKs: the check must catch it
+    finally:
+        link.close()
+        t.close()
+
+
+def test_sim_served_over_tcp(tmp_path, monkeypatch):
+    import socket, threading, time
+    from soartest.simport import serve_sim
+    monkeypatch.chdir(tmp_path)
+    cfg = config.load(cli={"target.port": "sim"})
+    port = 7600 + (int(time.time()) % 300)
+    threading.Thread(target=serve_sim, args=(cfg, {k: "" for k in "gry dbx"}), kwargs={"tcp": port},
+                     daemon=True).start()
+    for _ in range(50):
+        try:
+            s = socket.create_connection(("127.0.0.1", port))
+            break
+        except OSError:
+            time.sleep(0.05)
+    s.settimeout(1)
+    s.sendall(b"imu.read\r\n")
+    got = b""
+    deadline = time.time() + 2
+    while b"PASS" not in got and time.time() < deadline:
+        got += s.recv(4096)
+    s.close()
+    assert b"sensor.read[imu]" in got and b"PASS" in got

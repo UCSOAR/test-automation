@@ -2,6 +2,7 @@
   import { app, notify, uartLines, uartCount, clearLines, connectEvents } from '../lib/store.svelte.js';
   import { api } from '../lib/api.js';
   import { clock, downloadText } from '../lib/util.js';
+  import QuickTests from '../lib/QuickTests.svelte';
 
   let line = $state('');
   let filter = $state('');
@@ -49,7 +50,7 @@
     downloadText(`uart_${Date.now()}.log`, text);
   }
 
-  const quick = ['help', 'devices', 'list', 'imu.read', 'baro.read', 'sensor.whoami', 'sysinfo'];
+  const quick = ['help', 'devices', 'list', 'imu.read', 'baro.read', 'run uart', 'run flash', 'nor.id', 'sysinfo', 'openMEV', 'closeMEV'];
 </script>
 
 <div class="page">
@@ -64,6 +65,7 @@
       <button onclick={clearLines}>Clear</button>
       <button onclick={exportLog} disabled={!uartCount()}>Export</button>
     </div>
+    <div style="margin-top:8px"><QuickTests compact /></div>
   </section>
 
   <div class="term" bind:this={box} role="log" aria-live="off">

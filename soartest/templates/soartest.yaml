@@ -97,6 +97,35 @@ commands:
     openMEV:  {}
     closeMEV: {}
 
+# Protobuf tests on the protocol UART (SoarProto frames: COBS(id | protobuf | CRC16) 00).
+# `sts proto` is a terminal for this; the dashboard has a "Proto" tab; each message
+# below is also a test (proto.valves.open_mev, ...). Anything you don't write under a
+# message (debug / reply / effect) is predicted from the PBB firmware.
+proto:
+  port: null                # COM port of USART1 "Conduit_DMB" (USB-UART adapter). null = sim with
+                            # --port sim, otherwise off. Or: --proto-port COM8
+  baud: 57600
+  schema: Components/SoarProtocol/SoarProto   # *.proto folder (relative to this file)
+  as: NODE_DMB              # we pretend to be the DMB: PBB only obeys DMB -> PBB commands
+  to: NODE_PBB
+  wait_ms: 600              # how long to watch both UARTs for the reaction
+  messages:
+    valves:
+      destructive: true     # moves the MEV: needs --destructive (or the dashboard tick box)
+      open_mev:  PBB_OPEN_MEV
+      close_mev:
+        send: PBB_CLOSE_MEV
+        debug: "Received PBB Command Message"   # on the debug UART
+        reply: none                             # PBB doesn't ACK commands
+        effect: "MEV servo closes (CCR4=50)"
+    robustness:             # the board must reject or ignore these
+      bad_crc:      { send: PBB_CLOSE_MEV, corrupt: crc }     # -> "Checksum Invalid" + NACK
+      bad_cobs:     { send: PBB_CLOSE_MEV, corrupt: cobs }    # -> "COBS Decode Failed" + NACK
+      too_short:    { send: PBB_CLOSE_MEV, corrupt: short }   # -> dropped silently
+      wrong_source: { send: PBB_OPEN_MEV, as: NODE_RCU }      # -> ignored, MEV doesn't move
+      dmb_command:  RSC_GOTO_TEST                             # -> not for PBB: ignored
+      ping:         'ControlMessage {"ping": {"ping_ack_id": 1}}'   # -> handler empty: no reply
+
 # Extra Python hook files (see soartest/hooks.py for the API).
 hooks: []
 
