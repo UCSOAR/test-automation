@@ -437,6 +437,7 @@ can:                                          # board-only commands, normal synt
 | `flash_mx66` | Flash/FlashTask + LoggingService | selftest (erase/write/verify must say OK), clear |
 | `rocket_state` | PollingTask | launch, coast, recovery, land, abort |
 | `pt_tc` | PT / thermocouple tasks | pressure_transducer, thermocouple |
+| `polling_task` | PollingTask `PRINT_SENSORS` (debug `sensors`) | one reply → live cards baro07, baro11, imu16, imu32, mag |
 
 Another board with the same drivers copies those `use:` lines and changes `cmd` /
 `label`. A new driver gets a new pack: copy one, change the text and `values:`. Put
@@ -445,8 +446,9 @@ params. The dashboard's command editor shows the expanded result; saving from th
 writes the expanded tree to `soartest.dashboard.yaml`.
 
 Leaf settings added for this: `values:` (name → regex with one number group, shown in
-the results), `check:` (limits on those values, same syntax as test limits) and `sim:`
-(what the simulator replies).
+the results), `check:` (limits on those values, same syntax as test limits), `sim:`
+(what the simulator replies) and `live: true` (the dashboard polls it as a sensor; value
+names like `baro07.pressure` split one command into several sensor cards).
 
 ## Testing the board's own commands (`commands:`)
 

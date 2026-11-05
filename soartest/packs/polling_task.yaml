@@ -1,0 +1,35 @@
+about: PollingTask "sensors" debug command - latest Baro07/Baro11/IMU16/IMU32/Mag reading in one reply
+drivers: PeripheralDriversSubmodule/PollingTask (PRINT_SENSORS) - boards where PollingTask owns the sensors (DAQ)
+block: sensors
+params:
+  cmd: sensors
+commands:
+  read:
+    send: "${cmd}"
+    expect: "Sensors \\| MAG"                    # last line: the whole reply arrived
+    values:
+      baro07.pressure: 'Baro07 pressure=(\d+)'
+      baro07.temp:     'Baro07 pressure=\d+ temp=(-?\d+)'
+      baro11.pressure: 'Baro11 pressure=(\d+)'
+      baro11.temp:     'Baro11 pressure=\d+ temp=(-?\d+)'
+      imu16.ax: 'IMU16 accel=\((-?\d+)'
+      imu16.ay: 'IMU16 accel=\(-?\d+,(-?\d+)'
+      imu16.az: 'IMU16 accel=\(-?\d+,-?\d+,(-?\d+)'
+      imu16.gx: 'IMU16 .*gyro=\((-?\d+)'
+      imu16.gy: 'IMU16 .*gyro=\(-?\d+,(-?\d+)'
+      imu16.gz: 'IMU16 .*gyro=\(-?\d+,-?\d+,(-?\d+)'
+      imu32.ax: 'IMU32 accel=\((-?\d+)'
+      imu32.ay: 'IMU32 accel=\(-?\d+,(-?\d+)'
+      imu32.az: 'IMU32 accel=\(-?\d+,-?\d+,(-?\d+)'
+      imu32.gx: 'IMU32 .*gyro=\((-?\d+)'
+      imu32.gy: 'IMU32 .*gyro=\(-?\d+,(-?\d+)'
+      imu32.gz: 'IMU32 .*gyro=\(-?\d+,-?\d+,(-?\d+)'
+      mag.x: 'MAG scaled=\((-?\d+)'
+      mag.y: 'MAG scaled=\(-?\d+,(-?\d+)'
+      mag.z: 'MAG scaled=\(-?\d+,-?\d+,(-?\d+)'
+    check: "baro07.pressure > 0; baro11.pressure > 0"   # a dead sensor reads 0
+    live: true                    # dashboard: cards baro07, baro11, imu16, imu32, mag from one command
+    sim: ["Sensors | Baro07 pressure=88412 temp=2251", "Sensors | Baro11 pressure=88398 temp=2263",
+          "Sensors | IMU16 accel=(12,-8,1003) gyro=(1,0,-2) temp=2410",
+          "Sensors | IMU32 accel=(10,-6,1001) gyro=(0,1,-1) temp=2405",
+          "Sensors | MAG scaled=(210,-84,512)"]

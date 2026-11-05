@@ -117,24 +117,32 @@ class Board:
         self.hub.publish({"type": "state"})
 
     def cmd_sensors(self) -> dict:
-        """Debug commands marked `live: true` that report numbers (`values:`, e.g. baro1 ->
-        pressure) act as live sensors, so boards without the sts.c shell still get charts.
+        """Debug commands marked `live: true` that report numbers (`values:`) act as live
+        sensors, so boards without the sts.c shell still get cards and charts.
+        One command can feed several sensors: values named `baro07.pressure`,
+        `mag.x`, ... become sensors baro07, mag, ... (debug "sensors" on DAQ).
+        Returns {sensor name: (CommandSpec, value prefix or None)}.
         Gated commands (destructive / manual / slow) are never polled."""
         from .commands import parse
         out = {}
         for c in parse(self.cfg.get("commands")):
             if not (c.live and c.values) or c.flags or c.reboots:
                 continue
+            prefixes = sorted({k.split(".", 1)[0] for k in c.values if "." in k})
+            if prefixes:
+                for pre in prefixes:
+                    out[pre] = (c, pre)
+                continue
             parts = c.name.split(".")[1:]                       # cmd.baro07.read -> baro07
             name = parts[-2] if parts[-1] == "read" and len(parts) > 1 else parts[-1]
-            out[name] = c
+            out[name] = (c, None)
         return out
 
     def all_devices(self) -> list:
         from .dut import Device
         devs = list(self.dut.devices) if self.dut else []
         have = {d.name for d in devs}
-        for name, c in self.cmd_sensors().items():
+        for name, (c, pre) in self.cmd_sensors().items():
             if name not in have:
                 devs.append(Device("sensor", name, f"debug command '{c.send}'", c.check))
         return devs
@@ -218,32 +226,51 @@ class Board:
                 time.sleep(0.1)
                 continue
             devs = p["devices"]
-            dev = devs[i % len(devs)]
+            cmds = self.cmd_sensors()
+            # one poll unit per board query: a command feeding several sensors runs once
+            units: list = []
+            for d in devs:
+                key = cmds[d][0].name if d in cmds and not any(x.name == d for x in self.dut.devices) else d
+                if key not in units:
+                    units.append(key)
+            unit = units[i % len(units)]
             i += 1
             t0 = time.monotonic()
             with self.lock:
                 if not self.dut:
                     continue
-                cs = None if any(d.name == dev for d in self.dut.devices) else self.cmd_sensors().get(dev)
-                if cs is not None:
+                if unit.startswith("cmd."):
                     from .commands import run as run_command
-                    r = run_command(self.dut, cs)
-                    r.values = {k: v for k, v in r.values.items() if k not in ("reply", "lines")}
-                    if r.status != "PASS" and not r.values:
-                        r.msg = r.msg or "no reading"
+                    spec = next(c for c, _ in cmds.values() if c.name == unit)
+                    r = run_command(self.dut, spec)
+                    vals = {k: v for k, v in r.values.items() if k not in ("reply", "lines")}
+                    readings = []
+                    for d in devs:
+                        if d not in cmds or cmds[d][0].name != unit:
+                            continue
+                        pre = cmds[d][1]
+                        if pre:
+                            dv = {k.split(".", 1)[1]: v for k, v in vals.items() if k.startswith(pre + ".")}
+                            probs = [x for x in r.msg.split("; ") if x and f"{pre}." in x]
+                        else:
+                            dv, probs = vals, [x for x in r.msg.split("; ") if x]
+                        readings.append((d, "PASS" if dv and not probs else "FAIL",
+                                         "; ".join(probs) or ("" if dv else "no reading"), dv))
                 else:
-                    r = self.dut.run("sensor.read", {"dev": dev, "samples": int(p["samples"])}, 1000)
+                    r = self.dut.run("sensor.read", {"dev": unit, "samples": int(p["samples"])}, 1000)
+                    readings = [(unit, r.status, r.msg, r.values)]
             ts = time.time()
-            ev = {"type": "reading", "dev": dev, "t": ts, "status": r.status, "msg": r.msg, "values": r.values}
-            if r.status == "SKIP" and dev in p["devices"]:      # e.g. radio: no sample() -> stop polling it
-                p["devices"] = [d for d in p["devices"] if d != dev]
-                self.hub.publish({"type": "state"})
-            self.history.setdefault(dev, deque(maxlen=int(self.cfg["dashboard"].get("history", 600)))).append(ev)
-            if r.status == "PASS" and r.values:
-                self._csv_row(ts, dev, r.values)
-            self.hub.publish(ev)
+            for dev, status, msg, values in readings:
+                ev = {"type": "reading", "dev": dev, "t": ts, "status": status, "msg": msg, "values": values}
+                if status == "SKIP" and dev in p["devices"]:      # e.g. radio: no sample() -> stop polling it
+                    p["devices"] = [d for d in p["devices"] if d != dev]
+                    self.hub.publish({"type": "state"})
+                self.history.setdefault(dev, deque(maxlen=int(self.cfg["dashboard"].get("history", 600)))).append(ev)
+                if status == "PASS" and values:
+                    self._csv_row(ts, dev, values)
+                self.hub.publish(ev)
             # rate_hz is per device: a full sweep of all devices takes 1/rate_hz seconds
-            period = 1.0 / max(0.2, min(50.0, float(p["rate_hz"]))) / max(1, len(devs))
+            period = 1.0 / max(0.2, min(50.0, float(p["rate_hz"]))) / max(1, len(units))
             time.sleep(max(0.01, period - (time.monotonic() - t0)))   # never spin: leave the port breathing room
 
     # ---- tests -------------------------------------------------------------
