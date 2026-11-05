@@ -62,7 +62,7 @@ def run_terminal(cfg: dict, C: dict, debug: bool = True, chatter: bool = False) 
     dbg = None
     if debug:
         try:
-            dbg = open_transport(str(cfg["target"]["port"]), int(cfg["target"]["baud"]))
+            dbg = open_transport(str(cfg["target"]["port"]), int(cfg["target"]["baud"]), cfg)
             dbg.log = open_log(cfg, "proto-debug", dbg.port)
         except BaseException as e:                    # noqa: BLE001 - still useful without it
             print(f"{C['y']}debug UART not opened ({e}); debug-line checks are skipped{C['x']}")

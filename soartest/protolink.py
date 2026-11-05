@@ -371,7 +371,8 @@ def open_proto(cfg: dict, debug_transport=None) -> ProtoLink | None:
         board = getattr(debug_transport, "board", None)
         if board is None:
             from .sim import SimBoard
-            board = SimBoard()
+            from .commands import sim_replies
+            board = SimBoard(sim_replies(cfg))
             if debug_transport is not None:
                 board.emit = debug_transport._rx
         p = SimBytes(board)

@@ -1,0 +1,14 @@
+about: MMC5983MA magnetometer task - one debug command starts a read and prints raw + scaled axes
+drivers: PeripheralDriversSubmodule/MMC5983MA_SPI (MMC5983MATask, MMC_CMD_START_READ)
+block: mag
+params:
+  cmd: mag
+  check: ""                         # e.g. "x in [-8000,8000]; z != 0"
+commands:
+  read:
+    send: "${cmd}"
+    expect: "mag read"
+    values: {x: 'Mag scaledX: (-?\d+)', y: 'Mag scaledY: (-?\d+)', z: 'Mag scaledZ: (-?\d+)'}
+    check: "${check}"
+    sim: ["Debug mag readMag rawX: 131540", "Mag rawY: 130900", "Mag rawZ: 132800",
+          "Mag scaledX: 210", "Mag scaledY: -84", "Mag scaledZ: 512"]

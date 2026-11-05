@@ -1,7 +1,8 @@
 // Mirror of soartest/commands.py: flatten the nested `commands:` tree into
 // editable rows and rebuild it, keeping block-level settings intact.
 export const SETTINGS = new Set(['send', 'expect', 'not', 'timeout_ms', 'manual', 'destructive', 'slow',
-  'reboots', 'help', 'wait_ms']);
+  'reboots', 'help', 'wait_ms', 'values', 'check', 'sim']);
+const EXTRA = ['values', 'check', 'sim', 'wait_ms'];   // kept as-is (not edited in the table)
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -30,7 +31,8 @@ export function flatten(tree, path = []) {
       manual: !!o.manual,
       destructive: !!o.destructive,
       reboots: !!o.reboots,
-      help: o.help ?? ''
+      help: o.help ?? '',
+      extra: Object.fromEntries(EXTRA.filter((k) => k in o).map((k) => [k, o[k]]))
     });
   }
   return rows;
@@ -70,6 +72,7 @@ function leaf(r) {
   if (r.destructive) o.destructive = true;
   if (r.reboots) o.reboots = true;
   if (r.help && r.help.trim()) o.help = r.help.trim();
+  Object.assign(o, r.extra || {});
   const keys = Object.keys(o);
   if (keys.length === 1 && keys[0] === 'expect' && typeof o.expect === 'string') return o.expect;   // shorthand
   return o;

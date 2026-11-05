@@ -304,3 +304,32 @@ def test_sim_served_over_tcp(tmp_path, monkeypatch):
         got += s.recv(4096)
     s.close()
     assert b"sensor.read[imu]" in got and b"PASS" in got
+
+
+# ---- command packs ---------------------------------------------------------------
+def test_packs_expand_and_run_on_sim(tmp_path, monkeypatch):
+    """A board file that only names packs + its own command names gets full tests,
+    and the simulator answers them (values parsed and checked)."""
+    from soartest.commands import parse, run as run_command
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "test").mkdir()
+    (tmp_path / "test" / "commands.yaml").write_text(
+        "not: unknown command\n"
+        "use:\n  - system\n"
+        "  - {pack: baro_ms56xx, as: baro11, with: {cmd: baro2, label: Baro11, pressure_check: 'pressure in [80000,95000]'}}\n"
+        "  - {pack: flash_mx66, skip: [clear]}\n"
+        "extra:\n  hello: {send: hi, expect: x}\n")
+    (tmp_path / "soartest.yaml").write_text("commands: test/commands.yaml\n")
+    cfg = config.load(cli={"target.port": "sim"})
+    specs = {c.name: c for c in parse(cfg["commands"])}
+    assert {"cmd.system.sysinfo", "cmd.baro11.read", "cmd.flash.selftest", "cmd.extra.hello"} <= set(specs)
+    assert "cmd.flash.clear" not in specs
+    assert specs["cmd.baro11.read"].send == "baro2"
+    dut = Dut(open_transport("sim", 0, cfg))
+    try:
+        r = run_command(dut, specs["cmd.baro11.read"])
+        assert r.status == "PASS" and r.values["pressure"] == 88400, r.msg
+        r = run_command(dut, specs["cmd.system.sysinfo"])
+        assert r.status == "PASS" and r.values["heap"] > 1024, r.msg
+    finally:
+        dut.t.close()

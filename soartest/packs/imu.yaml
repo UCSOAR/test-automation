@@ -1,0 +1,11 @@
+about: IMU task with a debug read command (checks the command is handled)
+drivers: PeripheralDriversSubmodule/LSM6DSODriver, IMU32 (IMU tasks)
+block: imu
+params:
+  cmd: imu1
+  label: Imu 32G                    # DebugTask prints "Debug <label> read"
+commands:
+  read:
+    send: "${cmd}"
+    expect: "${label} read"
+    sim: ["Debug ${label} read"]

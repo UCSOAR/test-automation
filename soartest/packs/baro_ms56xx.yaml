@@ -1,0 +1,15 @@
+about: MS5607 / MS5611 barometer task - one debug command reads it and prints pressure + temperature
+drivers: PeripheralDriversSubmodule/MS5607Driver (BaroTask07), MS5611Driver (BaroTask11)
+block: baro
+params:
+  cmd: baro1                        # this board's debug command
+  label: Baro07                     # DebugTask prints "Debug <label> read"
+  pressure_check: "pressure > 0"    # e.g. "pressure in [80000,95000]" once you know the units
+  sim_pressure: 88400
+commands:
+  read:
+    send: "${cmd}"
+    expect: "${label} read"
+    values: {pressure: 'Pressure: (-?\d+)', temp: 'Temperature: (-?\d+)'}
+    check: "${pressure_check}"
+    sim: ["Debug ${label} readPressure: ${sim_pressure}", "Temperature: 2250"]

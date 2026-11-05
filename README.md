@@ -180,7 +180,8 @@ overrides:
 | `sts run cmd` | Every board debug command in `commands:` |
 | `sts dash` | Web dashboard: live sensors, readings log, tests, config |
 | `sts term` | Serial terminal, logged to `debug_log/` |
-| `sts sim` | The simulated board in this window, or on a COM port / TCP for Termite (`--com`, `--tcp`) |
+| `./sim` | The simulated board, no hardware: `./sim` (type at it), `./sim dash`, `./sim run cmd`, `./sim com COM11` |
+| `sts packs` | Lists the shared driver command packs |
 | `sts proto` | Protobuf terminal: wraps commands in SoarProto, shows bytes, expected vs actual |
 | `sts run proto --destructive` | Every named protobuf message in `proto.messages:` as a test |
 | `sts run -- -x -v` | Passes anything after `--` to pytest |
@@ -292,13 +293,22 @@ the terminal before running `sts`.
 shell, `imu.read`, DebugTask commands (`sysinfo`, `ptc`, `openMEV`…) and SoarProto
 frames. `--port sim-c` runs the real `sts.c` compiled for your PC instead (needs gcc).
 
-To type at it like Termite:
+It answers the debug commands in **your** board's commands file (each pack has a `sim:`
+reply), so on DAQ `baro1` prints a pressure and `flash_test` runs a fake self test.
+
+`./sim` is the short way in (from the board repo root, or `./soar-test/sim`):
 
 ```sh
-./sts sim                       # right here in Git Bash: type help, imu.read, run flash…
-./sts sim --tcp 7000            # PuTTY: Connection type "Raw", localhost, port 7000
-./sts dash --port tcp:7000      # anything that takes --port can connect to it too
+./sim                  # type at it right here, like Termite (exit to quit)
+./sim dash             # dashboard on the simulator
+./sim run cmd          # every board command test; add --destructive --manual for all
+./sim list             # what tests exist
+./sim proto            # protobuf terminal
+./sim tcp              # PuTTY: Connection type "Raw", localhost, port 7000
+./sim help
 ```
+
+In cmd / PowerShell use `sim.cmd` the same way.
 
 **Real Termite** needs a COM port. Install the free [com0com](https://sourceforge.net/projects/com0com/)
 virtual null-modem, which creates a linked pair (e.g. `COM10` ⇄ `COM11`):
@@ -394,6 +404,49 @@ simulated too, so all of this runs without hardware (and in CI).
 
 > **Firmware note:** `MEV.cpp` prints `closed` in `OpenMEV()` and `opened` in
 > `CloseMEV()`. The labels are swapped. The simulator copies that on purpose.
+
+## Board commands from driver packs (`use:`)
+
+Boards name their debug commands differently (DAQ `baro1`, PBB `ptc`), but the same
+driver code prints the same output. A **pack** (`soartest/packs/*.yaml`) describes one
+driver's output once, including numbers to pull out and check. A board's commands file
+only says which of its commands triggers each pack:
+
+```yaml
+# DAQBoard/test/commands.yaml        (soartest.yaml:  commands: test/commands.yaml)
+not: "unknown command"
+use:
+  - system                                    # sysinfo (heap >= 1024), sysreset, unknown command
+  - pack: baro_ms56xx                         # MS5607 / MS5611 tasks
+    as: baro07                                # -> test cmd.baro07.read
+    with: {cmd: baro1, label: Baro07, pressure_check: "pressure > 0"}
+  - pack: mag_mmc5983
+    with: {cmd: mag}
+  - pack: flash_mx66                          # flash_test self test; flash_clear (destructive)
+  - rocket_state                              # launch / coast / ... (manual)
+can:                                          # board-only commands, normal syntax
+  airbrakes: "Sending CAN"
+```
+
+| Pack | Driver code | Tests |
+|---|---|---|
+| `system` | SoarOS DebugTask | sysinfo (heap value), rejects_garbage, sysreset |
+| `baro_ms56xx` | MS5607Driver / MS5611Driver | read: parses `pressure`, `temp`, checks `pressure_check` |
+| `mag_mmc5983` | MMC5983MA_SPI | read: parses scaled `x`, `y`, `z` |
+| `imu` | LSM6DSO / IMU32 tasks | read |
+| `flash_mx66` | Flash/FlashTask + LoggingService | selftest (erase/write/verify must say OK), clear |
+| `rocket_state` | PollingTask | launch, coast, recovery, land, abort |
+| `pt_tc` | PT / thermocouple tasks | pressure_transducer, thermocouple |
+
+Another board with the same drivers copies those `use:` lines and changes `cmd` /
+`label`. A new driver gets a new pack: copy one, change the text and `values:`. Put
+board-private packs in `<board>/test/packs/`. `sts packs` lists them all with their
+params. The dashboard's command editor shows the expanded result; saving from there
+writes the expanded tree to `soartest.dashboard.yaml`.
+
+Leaf settings added for this: `values:` (name → regex with one number group, shown in
+the results), `check:` (limits on those values, same syntax as test limits) and `sim:`
+(what the simulator replies).
 
 ## Testing the board's own commands (`commands:`)
 

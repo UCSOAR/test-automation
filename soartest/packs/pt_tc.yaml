@@ -1,0 +1,15 @@
+about: Pressure transducer + thermocouple tasks with "sample and print" debug commands (PBB, FCB, RCU)
+drivers: PressureTransducerTask, ThermocoupleTask (MAX31856)
+block: sensors
+params:
+  pt_cmd: ptc
+  tc_cmd: tct
+commands:
+  pressure_transducer:
+    send: "${pt_cmd}"
+    expect: "Pressure Transducer"
+    sim: ["Debug 'Pressure Transducer' Sample and Output Received", "PT1: 14.7 psi"]
+  thermocouple:
+    send: "${tc_cmd}"
+    expect: "hermocouple"
+    sim: ["Debug 'Thermocouple' Sampling Temperature Reading", "TC1: 22.5 C  TC2: 22.8 C"]

@@ -1,4 +1,4 @@
-"""Command tests: send the board's own debug commands, check the reply.
+r"""Command tests: send the board's own debug commands, check the reply.
 
 Configured in soartest.yaml under `commands:`. Blocks nest as deep as you
 like; a key is a command, a block, or a setting:
@@ -19,6 +19,18 @@ like; a key is a command, a block, or a setting:
 
 Each leaf becomes a test named cmd.<block>.<name>, e.g. cmd.system.sysinfo.
 Settings set on a block apply to everything under it (except send/expect/help).
+
+Numbers in the reply can be pulled out and checked:
+
+    baro:
+      send: baro1
+      expect: "Baro07 read"
+      values: {pressure: 'Pressure: (-?\d+)', temp: 'Temperature: (-?\d+)'}
+      check: "pressure in [30000,110000]; temp != 0"     # same syntax as test limits
+      sim: ["Debug Baro07 read", "Pressure: 88400", "Temperature: 2250"]   # simulator reply
+
+`commands:` can also be a file name, and can pull in shared driver packs with
+`use:` (see soartest/packs.py and packs/).
 """
 from __future__ import annotations
 
@@ -29,7 +41,7 @@ from dataclasses import dataclass, field
 from .dut import F_DESTRUCTIVE, F_MANUAL, F_SLOW, RunResult, TestDesc
 
 SETTINGS = {"send", "expect", "not", "timeout_ms", "manual", "destructive", "slow",
-            "reboots", "help", "wait_ms"}
+            "reboots", "help", "wait_ms", "values", "check", "sim"}
 INHERITED = {"not", "timeout_ms", "manual", "destructive", "slow", "wait_ms"}
 DEFAULT_TIMEOUT_MS = 500
 
@@ -45,6 +57,9 @@ class CommandSpec:
     reboots: bool = False           # board resets: wait for it to answer again
     wait_ms: int = 0                # extra settle time after the reply
     help: str = ""
+    values: dict = field(default_factory=dict)   # name -> regex with one (number) group
+    check: str = ""                 # expectation over the values: "pressure in [3e4,1.1e5]"
+    sim: list = field(default_factory=list)      # what the simulator replies
 
 
 def _list(v) -> list[str]:
@@ -84,7 +99,33 @@ def parse(tree: dict | None, prefix: str = "cmd", inherited: dict | None = None)
             name=name, send=str(cfg.get("send", key)), expect=_list(cfg.get("expect")),
             reject=_list(cfg.get("not")), timeout_ms=int(cfg.get("timeout_ms", DEFAULT_TIMEOUT_MS)),
             flags=flags, reboots=bool(cfg.get("reboots")), wait_ms=int(cfg.get("wait_ms", 0)),
-            help=str(cfg.get("help", ""))))
+            help=str(cfg.get("help", "")), values=dict(cfg.get("values") or {}),
+            check=str(cfg.get("check") or ""), sim=_sim_lines(cfg.get("sim"))))
+    return out
+
+
+def _sim_lines(v) -> list[str]:
+    if v is None:
+        return []
+    if isinstance(v, str):
+        return v.split("\n")
+    return [str(x) for x in v]
+
+
+_PLAIN = re.compile(r"[\\^$.|?*+()\[\]{}]")
+
+
+def sim_replies(cfg: dict | None) -> dict[str, list[str]]:
+    """send -> reply lines for the simulator, from the configured commands.
+    Uses `sim:` if given, else the expected text when it is plain (no regex)."""
+    out: dict[str, list[str]] = {}
+    for c in parse((cfg or {}).get("commands")):
+        if c.sim:
+            out[c.send] = c.sim
+        elif c.expect and not c.values and all(not _PLAIN.search(e) for e in c.expect):
+            out[c.send] = list(c.expect)
+        else:
+            out.setdefault(c.send, [])
     return out
 
 
@@ -96,6 +137,8 @@ def as_tests(cfg: dict) -> list[TestDesc]:
             bits.append("expect " + ", ".join(f"/{e}/" for e in c.expect))
         if c.reject:
             bits.append("not " + ", ".join(f"/{e}/" for e in c.reject))
+        if c.check:
+            bits.append(f"check {c.check}")
         if c.reboots:
             bits.append("reboots")
         t = TestDesc(c.name, help=c.help or " · ".join(bits), timeout=c.timeout_ms, flags=c.flags)
@@ -107,6 +150,7 @@ def as_tests(cfg: dict) -> list[TestDesc]:
 def run(dut, c: CommandSpec, boot_wait_s: float = 3.0) -> RunResult:
     """Send one command, collect the reply lines, judge them."""
     pats = [re.compile(e, re.I) for e in c.expect]
+    vpats = {k: re.compile(v, re.I) for k, v in c.values.items()}
     rejs = [re.compile(e, re.I) for e in c.reject]
     dut.t.drain()
     t0 = time.monotonic()
@@ -126,13 +170,28 @@ def run(dut, c: CommandSpec, boot_wait_s: float = 3.0) -> RunResult:
             continue                       # machine-protocol chatter, not a reply
         lines.append(line)
         text = "\n".join(lines)
-        if pats and all(p.search(text) for p in pats) and not quiet_until:
+        want = pats + list(vpats.values())
+        if want and all(p.search(text) for p in want) and not quiet_until:
             quiet_until = time.monotonic() + 0.15   # grab trailing lines, then stop
     ms = int((time.monotonic() - t0) * 1000)
     text = "\n".join(lines)
 
     problems = [f"no reply matching /{p.pattern}/" for p in pats if not p.search(text)]
     problems += [f"reply contains /{r.pattern}/" for r in rejs if r.search(text)]
+    vals: dict = {}
+    for k, p in vpats.items():
+        m = p.search(text)
+        if not m:
+            problems.append(f"no value '{k}' (/{p.pattern}/)")
+            continue
+        raw = m.group(1) if m.groups() else m.group(0)
+        try:
+            vals[k] = float(raw) if any(ch in raw for ch in ".eE") else int(raw, 0)
+        except ValueError:
+            vals[k] = raw
+    if c.check and len(vals) == len(vpats):
+        from .expect import check as check_expect
+        problems += [f"check failed: {f}" for f in check_expect(c.check, vals)]
 
     if c.reboots:
         try:
@@ -142,5 +201,5 @@ def run(dut, c: CommandSpec, boot_wait_s: float = 3.0) -> RunResult:
     if c.wait_ms:
         time.sleep(c.wait_ms / 1000)
 
-    values = {"lines": len(lines), "reply": text[:400]}
+    values = {**vals, "lines": len(lines), "reply": text[:400]}
     return RunResult(c.name, "FAIL" if problems else "PASS", ms, "; ".join(problems), values, [], {"send": c.send})

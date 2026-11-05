@@ -101,7 +101,7 @@ class Board:
             if port:
                 self.cfg["target"]["port"] = port
             try:
-                t = open_transport(str(self.cfg["target"]["port"]), int(self.cfg["target"]["baud"]))
+                t = open_transport(str(self.cfg["target"]["port"]), int(self.cfg["target"]["baud"]), self.cfg)
                 t.log = open_log(self.cfg, "dash", t.port)
                 t.listeners.append(lambda d, line: self.hub.publish(
                     {"type": "line", "dir": d, "text": line, "t": time.time()}))

@@ -109,7 +109,8 @@ def _serve_tcp(port: int, hub: _Hub, on_bytes_factory, label: str, C: dict, gree
 
 def serve_sim(cfg: dict, C: dict, com: str | None = None, tcp: int | None = None,
               proto_com: str | None = None, proto_tcp: int | None = None) -> int:
-    board = SimBoard()
+    from .commands import sim_replies
+    board = SimBoard(sim_replies(cfg))
     log = open_log(cfg, "sim", com or (f"tcp{tcp}" if tcp else "console"))
     dbg = _Hub()
     baud = int(cfg["target"].get("baud", 115200))

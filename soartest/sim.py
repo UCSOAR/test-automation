@@ -213,7 +213,10 @@ class SimBoard:
     """Takes command lines, returns output lines. Lines starting "sts " get the
     machine protocol; anything else gets the readable Termite-style shell."""
 
-    def __init__(self):
+    def __init__(self, replies: dict | None = None):
+        # replies: debug command -> lines, from the board's commands config (packs `sim:`).
+        # Without it the sim answers like PlumbingBayBoard's DebugTask.
+        self.replies = replies or {}
         self.tests = {t[0]: t for t in TESTS}
         self.devs = {"sensor": SENSORS, "flash": FLASHES}
         self.mev_open = False
@@ -397,6 +400,13 @@ class SimBoard:
     # On the real board, lines the test shell doesn't know fall through to
     # DebugTask::HandleDebugMessage(); the sim answers the same way.
     def _debugtask(self, msg: str) -> list[str]:
+        if self.replies:
+            if msg in self.replies:
+                out = list(self.replies[msg])
+                if "System reset requested" in " ".join(out):
+                    out.append("[boot] SOAR test firmware (python sim)")
+                return out
+            return [f"Debug, unknown command: {msg}"]
         if msg == "sysreset":
             return ["ASSERT: System reset requested", "[boot] SOAR test firmware (python sim)"]
         if msg == "sysinfo":

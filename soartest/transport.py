@@ -108,11 +108,11 @@ class SerialTransport(Transport):
 class PySimTransport(Transport):
     """`--port sim`: in-process simulated board. Pure Python, runs anywhere."""
 
-    def __init__(self) -> None:
+    def __init__(self, replies: dict | None = None) -> None:
         super().__init__()
         from .sim import SimBoard
         self.port = "sim"
-        self.board = SimBoard()
+        self.board = SimBoard(replies)
         self.board.emit = self._rx          # unsolicited lines, e.g. proto debug prints
         self._q.put("[boot] SOAR test firmware (python sim)")
 
@@ -176,9 +176,11 @@ def autodetect_port() -> str:
     return sorted(ports, key=lambda p: p.device)[0].device
 
 
-def open_transport(port: str, baud: int) -> Transport:
+def open_transport(port: str, baud: int, cfg: dict | None = None) -> Transport:
+    """cfg (optional): the simulator answers this board's configured debug commands."""
     if port == "sim":
-        return PySimTransport()
+        from .commands import sim_replies
+        return PySimTransport(sim_replies(cfg) if cfg else None)
     if port == "sim-c":
         return SimTransport()
     if port == "auto":

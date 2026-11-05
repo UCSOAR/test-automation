@@ -82,6 +82,9 @@ def load(path: str | None = None, profile: str | None = None, cli: dict | None =
         for p in parents:
             node = node.setdefault(p, {})
         node[leaf] = v
+    from .packs import load_commands             # `commands:` may be a file and may `use:` packs
+    cfg["_commands_src"] = cfg["commands"] if isinstance(cfg["commands"], str) else None
+    cfg["commands"] = load_commands(cfg["commands"], cfg["_root"])
     if cfg["proto"].get("port") in (None, "") and str(cfg["target"]["port"]).startswith("sim"):
         cfg["proto"]["port"] = "sim"
     return cfg

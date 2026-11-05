@@ -1,0 +1,23 @@
+about: MX66L1G45G QSPI flash - FlashTask self test (erase/verify/write/verify on the test sector) and log clear
+drivers: Components/Flash (FlashTask, mx66xx), Components/LoggingModule (LoggingService)
+block: flash
+params:
+  test_cmd: flash_test
+  clear_cmd: flash_clear
+commands:
+  selftest:
+    send: "${test_cmd}"
+    expect: ["Triggering flash tests", "Erase verify OK", "Write_Block verify OK", "Tests completed"]
+    not: ["FAILED", "write protected", "unknown command"]
+    values: {run: 'Tests completed \(run #(\d+)\)'}
+    timeout_ms: 8000
+    help: "erase + write + verify on FLASH_TEST_SECTOR only"
+    sim: ["Debug: Triggering flash tests", "FlashTask::RunFlashTests() - Starting tests",
+          "FlashTask::RunFlashTests() - Erasing sector 0", "FlashTask::RunFlashTests() - Erase verify OK",
+          "FlashTask::RunFlashTests() - Write_Block verify OK", "FlashTask::RunFlashTests() - Write_Page verify OK",
+          "FlashTask::RunFlashTests() - Tests completed (run #1)"]
+  clear:
+    send: "${clear_cmd}"
+    destructive: true               # wipes the flight log
+    help: "erases the whole log flash"
+    sim: []

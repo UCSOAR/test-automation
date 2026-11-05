@@ -7,6 +7,7 @@
   soartest dash                      web dashboard (live sensors, tests, config)
   soartest proto                     protobuf terminal: wrap a command in SoarProto, see what happens
   soartest sim  [--com COM11]        run the simulated board as a "UART" (Termite, PuTTY, ...)
+  soartest packs                     list the shared driver command packs (for commands: use:)
   Add --port sim to any command to use the simulator (no hardware).
 """
 from __future__ import annotations
@@ -51,7 +52,7 @@ def _load(a) -> dict:
 
 
 def _open(cfg: dict, tag: str):
-    t = open_transport(str(cfg["target"]["port"]), int(cfg["target"]["baud"]))
+    t = open_transport(str(cfg["target"]["port"]), int(cfg["target"]["baud"]), cfg)
     t.log = open_log(cfg, tag, t.port)
     return t
 
@@ -255,6 +256,21 @@ def cmd_sim(a) -> int:
     return serve_sim(cfg, C, com=a.com, tcp=a.tcp, proto_com=a.proto_com, proto_tcp=a.proto_tcp)
 
 
+def cmd_packs(a) -> int:
+    from .packs import PACK_DIR, available
+    cfg = _load(a)
+    root = Path(cfg["_root"])
+    for p in available([root / "test" / "packs", PACK_DIR]):
+        print(f"{C['b']}{p['name']}{C['x']}  {p['about']}")
+        print(f"{C['d']}  drivers:  {p['drivers']}")
+        print(f"  tests:    {', '.join(k for k in p['commands'] if not k in ('manual', 'destructive', 'slow'))}")
+        if p["params"]:
+            print("  params:   " + "  ".join(f"{k}={v!r}" for k, v in p["params"].items()))
+        print(C["x"], end="")
+    print(f"\nuse them in your commands file:  use: [system, {{pack: baro_ms56xx, as: baro07, with: {{cmd: baro1}}}}]")
+    return 0
+
+
 def cmd_dash(a) -> int:
     from .dashboard_server import serve
     cfg = _load(a)
@@ -300,6 +316,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--proto-com", help="serve the protocol UART (SoarProto frames) on this COM port")
     p.add_argument("--proto-tcp", type=int, help="serve the protocol UART on this TCP port")
 
+    p = sub.add_parser("packs", help="list the shared driver command packs")
+    _common(p)
+
     p = sub.add_parser("run", help="run tests (extra pytest args after --)")
     _common(p)
     p.add_argument("patterns", nargs="*", help="suite/test globs (default: suites.include)")
@@ -324,6 +343,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_proto(a)
     if a.cmd == "sim":
         return cmd_sim(a)
+    if a.cmd == "packs":
+        return cmd_packs(a)
     return cmd_run(a, passthrough)
 
 

@@ -1,0 +1,23 @@
+about: SoarOS DebugTask built-ins. Every SOAR board has these.
+drivers: SoarOS DebugTask (Components/.../DebugTask.cpp HandleDebugMessage)
+block: system
+params:
+  unknown_text: "unknown command"   # DebugTask's reply to a command it doesn't know
+  min_heap: 1024                    # sysinfo must report at least this many free bytes
+commands:
+  sysinfo:
+    expect: "Free Heap|Heap Use"    # CUBE boards print "Free Heap", older ones "Heap Use"
+    values: {heap: '(?:Free Heap|Heap Use): (\d+)'}
+    check: "heap >= ${min_heap}"
+    sim: ["", "-- CUBE SYSTEM --", "Current System Free Heap: 23456 Bytes",
+          "Lowest Ever Free Heap: 21012 Bytes", "Debug Task Runtime  \t: 51234 ms", ""]
+  rejects_garbage:                  # negative test: the board must say it's unknown
+    send: bogus123
+    expect: "${unknown_text}"
+    not: []
+    sim: ["Debug, unknown command: bogus123"]
+  sysreset:
+    expect: "System reset requested"
+    reboots: true                   # waits for the board to answer again
+    destructive: true
+    sim: ["ASSERT: System reset requested"]

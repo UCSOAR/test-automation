@@ -1,0 +1,11 @@
+about: PollingTask rocket-state debug commands (changes what the board logs and how fast)
+drivers: PeripheralDriversSubmodule/PollingTask (SetRocketState)
+block: rocket_state
+params: {}
+commands:
+  manual: true                      # changes flight state: only with --manual or by name
+  launch:   {expect: "Rocket launched", sim: ["Rocket launched"]}
+  coast:    {expect: "Rocket coasting", sim: ["Rocket coasting"]}
+  recovery: {expect: "Rocket recovery", sim: ["Rocket recovery"]}
+  land:     {expect: "Rocket landed",   sim: ["Rocket landed"]}
+  abort:    {expect: "Abort",           sim: ["Abort"]}
