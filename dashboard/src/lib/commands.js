@@ -1,8 +1,8 @@
 // Mirror of soartest/commands.py: flatten the nested `commands:` tree into
 // editable rows and rebuild it, keeping block-level settings intact.
 export const SETTINGS = new Set(['send', 'expect', 'not', 'timeout_ms', 'manual', 'destructive', 'slow',
-  'reboots', 'help', 'wait_ms', 'values', 'check', 'sim']);
-const EXTRA = ['values', 'check', 'sim', 'wait_ms'];   // kept as-is (not edited in the table)
+  'reboots', 'help', 'wait_ms', 'values', 'check', 'sim', 'live']);
+const EXTRA = ['values', 'check', 'sim', 'wait_ms', 'live'];   // kept as-is (not edited in the table)
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 

@@ -12,4 +12,5 @@ commands:
     expect: "${label} read"
     values: {pressure: 'Pressure: (-?\d+)', temp: 'Temperature: (-?\d+)'}
     check: "${pressure_check}"
+    live: true                      # dashboard: live sensor card + chart
     sim: ["Debug ${label} readPressure: ${sim_pressure}", "Temperature: 2250"]

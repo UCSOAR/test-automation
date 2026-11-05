@@ -9,6 +9,7 @@ commands:
     expect: "Free Heap|Heap Use"    # CUBE boards print "Free Heap", older ones "Heap Use"
     values: {heap: '(?:Free Heap|Heap Use): (\d+)'}
     check: "heap >= ${min_heap}"
+    live: true                      # dashboard: live sensor card + chart
     sim: ["", "-- CUBE SYSTEM --", "Current System Free Heap: 23456 Bytes",
           "Lowest Ever Free Heap: 21012 Bytes", "Debug Task Runtime  \t: 51234 ms", ""]
   rejects_garbage:                  # negative test: the board must say it's unknown

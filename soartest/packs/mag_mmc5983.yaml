@@ -10,5 +10,6 @@ commands:
     expect: "mag read"
     values: {x: 'Mag scaledX: (-?\d+)', y: 'Mag scaledY: (-?\d+)', z: 'Mag scaledZ: (-?\d+)'}
     check: "${check}"
+    live: true                      # dashboard: live sensor card + chart
     sim: ["Debug mag readMag rawX: 131540", "Mag rawY: 130900", "Mag rawZ: 132800",
           "Mag scaledX: 210", "Mag scaledY: -84", "Mag scaledZ: 512"]

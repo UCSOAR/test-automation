@@ -112,9 +112,32 @@ class Board:
             except BaseException as e:      # SystemExit from autodetect included
                 self.error = str(e) or e.__class__.__name__
             if self.dut and not self.poll["devices"]:
-                self.poll["devices"] = [d.name for d in self.dut.devices if d.cls == "sensor"]
+                self.poll["devices"] = [d.name for d in self.all_devices() if d.cls == "sensor"]
             self.connect_proto()
         self.hub.publish({"type": "state"})
+
+    def cmd_sensors(self) -> dict:
+        """Debug commands marked `live: true` that report numbers (`values:`, e.g. baro1 ->
+        pressure) act as live sensors, so boards without the sts.c shell still get charts.
+        Gated commands (destructive / manual / slow) are never polled."""
+        from .commands import parse
+        out = {}
+        for c in parse(self.cfg.get("commands")):
+            if not (c.live and c.values) or c.flags or c.reboots:
+                continue
+            parts = c.name.split(".")[1:]                       # cmd.baro07.read -> baro07
+            name = parts[-2] if parts[-1] == "read" and len(parts) > 1 else parts[-1]
+            out[name] = c
+        return out
+
+    def all_devices(self) -> list:
+        from .dut import Device
+        devs = list(self.dut.devices) if self.dut else []
+        have = {d.name for d in devs}
+        for name, c in self.cmd_sensors().items():
+            if name not in have:
+                devs.append(Device("sensor", name, f"debug command '{c.send}'", c.check))
+        return devs
 
     def connect_proto(self, port: str | None = None) -> None:
         if self.proto:
@@ -163,7 +186,7 @@ class Board:
             "connected": bool(d), "error": self.error,
             "port": getattr(d.t, "port", self.cfg["target"]["port"]) if d else self.cfg["target"]["port"],
             "board": d.info if d else {},
-            "devices": [vars(x) for x in d.devices] if d else [],
+            "devices": [vars(x) for x in self.all_devices()] if d else [],
             "cases": cases, "poll": self.poll, "running": self.running,
             "config": {**{k: self.cfg.get(k) for k in keep}, "proto_messages": self.cfg["proto"].get("messages") or {}},
             "config_file": self.cfg.get("_path"), "dash_file": self.cfg.get("_dash_path"),
@@ -201,7 +224,15 @@ class Board:
             with self.lock:
                 if not self.dut:
                     continue
-                r = self.dut.run("sensor.read", {"dev": dev, "samples": int(p["samples"])}, 1000)
+                cs = None if any(d.name == dev for d in self.dut.devices) else self.cmd_sensors().get(dev)
+                if cs is not None:
+                    from .commands import run as run_command
+                    r = run_command(self.dut, cs)
+                    r.values = {k: v for k, v in r.values.items() if k not in ("reply", "lines")}
+                    if r.status != "PASS" and not r.values:
+                        r.msg = r.msg or "no reading"
+                else:
+                    r = self.dut.run("sensor.read", {"dev": dev, "samples": int(p["samples"])}, 1000)
             ts = time.time()
             ev = {"type": "reading", "dev": dev, "t": ts, "status": r.status, "msg": r.msg, "values": r.values}
             if r.status == "SKIP" and dev in p["devices"]:      # e.g. radio: no sample() -> stop polling it

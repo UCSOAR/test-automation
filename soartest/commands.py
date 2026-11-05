@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from .dut import F_DESTRUCTIVE, F_MANUAL, F_SLOW, RunResult, TestDesc
 
 SETTINGS = {"send", "expect", "not", "timeout_ms", "manual", "destructive", "slow",
-            "reboots", "help", "wait_ms", "values", "check", "sim"}
+            "reboots", "help", "wait_ms", "values", "check", "sim", "live"}
 INHERITED = {"not", "timeout_ms", "manual", "destructive", "slow", "wait_ms"}
 DEFAULT_TIMEOUT_MS = 500
 
@@ -60,6 +60,7 @@ class CommandSpec:
     values: dict = field(default_factory=dict)   # name -> regex with one (number) group
     check: str = ""                 # expectation over the values: "pressure in [3e4,1.1e5]"
     sim: list = field(default_factory=list)      # what the simulator replies
+    live: bool = False              # dashboard polls it as a live sensor (read-only commands only)
 
 
 def _list(v) -> list[str]:
@@ -100,7 +101,8 @@ def parse(tree: dict | None, prefix: str = "cmd", inherited: dict | None = None)
             reject=_list(cfg.get("not")), timeout_ms=int(cfg.get("timeout_ms", DEFAULT_TIMEOUT_MS)),
             flags=flags, reboots=bool(cfg.get("reboots")), wait_ms=int(cfg.get("wait_ms", 0)),
             help=str(cfg.get("help", "")), values=dict(cfg.get("values") or {}),
-            check=str(cfg.get("check") or ""), sim=_sim_lines(cfg.get("sim"))))
+            check=str(cfg.get("check") or ""), sim=_sim_lines(cfg.get("sim")),
+            live=bool(cfg.get("live"))))
     return out
 
 
