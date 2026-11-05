@@ -73,6 +73,7 @@ class Dut:
         self.cmd_timeout = cmd_timeout
         self.info: dict = {}
         self.devices: list[Device] = []
+        self.shell = True               # False: board answers, but has no sts.c test shell
 
     # -- low level ---------------------------------------------------------
     def _next(self, deadline: float) -> tuple[str, dict] | None:
@@ -93,6 +94,10 @@ class Dut:
 
     # -- commands ----------------------------------------------------------
     def hello(self, wait_s: float = 2.0, retries: int = 3) -> dict:
+        """Handshake with the on-target test shell (sts.c). A board that answers but
+        has no test shell (only its normal DebugTask) is still usable: board command
+        tests (cmd.*) and protobuf tests (proto.*) run, on-target tests are skipped."""
+        seen = len(self.t.noise)
         for _ in range(retries):
             self.t.drain()
             self.t.write_line("sts hello")
@@ -101,10 +106,22 @@ class Dut:
                 if m[0] == "H":
                     self.info = m[1]
                     return self.info
+            if any("sts hello" in n for n in self.t.noise[seen:]):
+                break                                    # DebugTask rejected it: no need to retry
+        fresh = self.t.noise[seen:]
+        if fresh:                                        # alive, just no test shell
+            self.shell = False
+            self.info = {"board": "no test shell (DebugTask only)", "fw": "?", "proto": 0, "n": 0,
+                         "shell": False}
+            return self.info
         tail = "\n  ".join(self.t.noise[-5:]) or "(nothing)"
-        raise DutError(f"no @H handshake from board (is the test firmware running?). Last lines:\n  {tail}")
+        raise DutError(f"no reply from the board on {getattr(self.t, 'port', '?')} (wrong port, baud, "
+                       f"or the board isn't running?). Last lines:\n  {tail}")
 
     def list_tests(self) -> list[TestDesc]:
+        if not self.shell:
+            self.devices = []
+            return []
         self.t.write_line("sts list")
         deadline = time.monotonic() + self.cmd_timeout
         tests, devices = [], []

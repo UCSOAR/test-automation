@@ -63,6 +63,9 @@ def _connect(cfg: dict, tag: str = "run", wait: float | None = None) -> Dut:
     info = dut.hello(wait_s=wait or float(cfg["target"].get("boot_wait_s", 2.0)) + 1.0)
     print(f"{C['d']}connected: {info.get('board')} fw={info.get('fw')} proto={info.get('proto')} "
           f"tests={info.get('n')} via {t.port}{C['x']}")
+    if not dut.shell:
+        print(f"{C['y']}board has no test shell (sts.c) - running board command (cmd.*) and protobuf "
+              f"(proto.*) tests only{C['x']}")
     if t.log:
         print(f"{C['d']}log: {t.log.path}{C['x']}")
     return dut

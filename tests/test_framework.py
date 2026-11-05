@@ -333,3 +333,21 @@ def test_packs_expand_and_run_on_sim(tmp_path, monkeypatch):
         assert r.status == "PASS" and r.values["heap"] > 1024, r.msg
     finally:
         dut.t.close()
+
+
+def test_board_without_test_shell_runs_command_tests():
+    """A board with only its DebugTask (no sts.c) still runs cmd.* tests."""
+    from soartest.commands import CommandSpec, run as run_command
+    from soartest.transport import Transport
+
+    class DebugOnly(Transport):
+        port = "fake"
+
+        def _write(self, s):
+            self._rx("Current System Free Heap: 1000 Bytes" if s == "sysinfo" else f"Debug, unknown command: {s}")
+
+    dut = Dut(DebugOnly())
+    info = dut.hello(wait_s=3)
+    assert dut.shell is False and info["n"] == 0 and dut.list_tests() == []
+    r = run_command(dut, CommandSpec("cmd.sysinfo", "sysinfo", expect=["Free Heap"], reject=["unknown command"]))
+    assert r.status == "PASS", r.msg
