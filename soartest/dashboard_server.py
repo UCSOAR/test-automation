@@ -6,7 +6,7 @@ One process owns the serial port. The browser talks to it over:
   GET  /api/events           Server-Sent Events: reading | line | test | run | state
   GET  /api/readings?dev=imu recent readings kept in memory
   POST /api/poll             {enabled, rate_hz, samples, devices}
-  POST /api/run              {patterns, destructive, slow, manual, profile}
+  POST /api/run              {patterns, destructive, slow, manual, profile, all}
   POST /api/stop             stop a running test batch after the current case
   POST /api/send             {line}  raw line to the board (terminal)
   POST /api/config           {suites, profiles, overrides, commands, dashboard} -> saved
@@ -285,6 +285,8 @@ class Board:
             cfg["suites"] = config_mod._merge(config_mod.DEFAULTS["suites"], cfg["profiles"][body["profile"]])
         else:
             cfg["suites"] = dict(cfg["suites"])
+        if body.get("all"):                        # "Run all": every test, not just the profile
+            cfg["suites"]["include"], cfg["suites"]["exclude"] = ["*"], []
         for g in ("destructive", "slow", "manual"):
             if body.get(g):
                 cfg["suites"][g] = True

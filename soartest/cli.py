@@ -8,6 +8,7 @@
   soartest proto                     protobuf terminal: wrap a command in SoarProto, see what happens
   soartest sim  [--com COM11]        run the simulated board as a "UART" (Termite, PuTTY, ...)
   soartest packs                     list the shared driver command packs (for commands: use:)
+  soartest all  [--safe] [-y]        run EVERY test: on-board, board commands, protobuf (gates on)
   Add --port sim to any command to use the simulator (no hardware).
 """
 from __future__ import annotations
@@ -159,7 +160,13 @@ def cmd_run(a, passthrough: list[str]) -> int:
     import pytest
     from .plugin import SoarPlugin
 
+    all_mode = a.cmd == "all"
+    if all_mode:                                   # everything, ignoring suites / profiles
+        for g in ("destructive", "slow", "manual"):
+            setattr(a, g, not a.safe)
     cfg = _load(a)
+    if all_mode:
+        cfg["suites"] = {**cfg["suites"], "include": ["*"], "exclude": []}
     _parse_sets(a.set, cfg)
     _parse_expects(a.expect, cfg)
     load_hook_files(cfg.get("hooks"), cfg["_root"])
@@ -173,6 +180,9 @@ def cmd_run(a, passthrough: list[str]) -> int:
     if not cases:
         print("no tests selected (check suites.include / patterns)")
         return 5
+    if all_mode and not _confirm_all(cases, a):
+        dut.close()
+        return 1
 
     report = Path(cfg["_root"]) / cfg.get("report_dir", "test-reports")
     report.mkdir(parents=True, exist_ok=True)
@@ -200,8 +210,63 @@ def cmd_run(a, passthrough: list[str]) -> int:
         if link:
             link.close()
         dut.close()
+    if all_mode:
+        _summary(plugin.outcomes, cases)
     print(f"{C['d']}reports: {report}/soartest-{stamp}.xml, {report}/last_run.json{C['x']}")
     return int(rc)
+
+
+def _gate_of(c) -> str:
+    from .dut import F_DESTRUCTIVE, F_MANUAL, F_SLOW
+    f = c.desc.flags
+    return "destructive" if f & F_DESTRUCTIVE else "manual" if f & F_MANUAL else "slow" if f & F_SLOW else ""
+
+
+def _confirm_all(cases, a) -> bool:
+    """Show what `all` is about to do; gated tests need a yes (or -y)."""
+    gated = [c for c in cases if _gate_of(c) and not c.skip_reason]
+    print(f"\n{C['b']}running all {len(cases)} tests{C['x']}"
+          + ("" if gated else f"  {C['d']}(--safe: gated tests skipped){C['x']}" if a.safe else ""))
+    if not gated:
+        return True
+    by: dict = {}
+    for c in gated:
+        by.setdefault(_gate_of(c), []).append(c.name)
+    for g, names in by.items():
+        why = {"destructive": "erases / resets / changes state",
+               "manual": "moves hardware or needs a person / jumper / other board",
+               "slow": "takes a while"}[g]
+        print(f"  {C['y']}{g:<11}{C['x']} {len(names):>2}  {why}: {', '.join(names)}")
+    if a.yes:
+        return True
+    if not sys.stdin.isatty():
+        print("not a terminal: pass -y to run these, or --safe to skip them")
+        return False
+    ans = input("run these too? [y = all / s = skip gated / N = cancel] ").strip().lower()
+    if ans == "s":
+        for c in gated:
+            c.skip_reason = c.skip_reason or "skipped by `all` (answered s)"
+        return True
+    return ans in ("y", "yes")
+
+
+def _summary(outcomes: dict, cases) -> None:
+    """Per-group result table after `sts all` (outcomes: case name -> PASS/FAIL/SKIP)."""
+    rows: dict = {}
+    for c in cases:
+        parts = c.name.split(".")
+        grp = ".".join(parts[:2]) if parts[0] in ("cmd", "proto") and len(parts) > 2 else parts[0]
+        rows.setdefault(grp, {"PASS": [], "FAIL": [], "SKIP": []})[outcomes.get(c.name, "SKIP")].append(c.name)
+    print(f"\n{C['b']}{'group':<22} pass  fail  skip{C['x']}")
+    for g in sorted(rows):
+        r = rows[g]
+        col = C["r"] if r["FAIL"] else C["g"] if r["PASS"] else C["d"]
+        print(f"{col}{g:<22} {len(r['PASS']):>4}  {len(r['FAIL']):>4}  {len(r['SKIP']):>4}{C['x']}")
+    fails = [n for r in rows.values() for n in r["FAIL"]]
+    tot = {k: sum(len(r[k]) for r in rows.values()) for k in ("PASS", "FAIL", "SKIP")}
+    print(f"{C['b']}total{C['x']}                  {tot['PASS']:>4}  {tot['FAIL']:>4}  {tot['SKIP']:>4}")
+    if fails:
+        print(f"{C['r']}failed: {', '.join(fails)}{C['x']}")
 
 
 def cmd_term(a) -> int:
@@ -322,7 +387,16 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("packs", help="list the shared driver command packs")
     _common(p)
 
-    p = sub.add_parser("run", help="run tests (extra pytest args after --)")
+    for name in ("run", "all"):
+        p = sub.add_parser(name, help="run tests (extra pytest args after --)" if name == "run" else
+                           "run EVERY test, gated ones included (asks first; --safe skips them, -y doesn't ask)")
+        _run_args(p, name)
+
+    a = ap.parse_args(argv)
+    return _dispatch(a, passthrough)
+
+
+def _run_args(p, name: str) -> None:
     _common(p)
     p.add_argument("patterns", nargs="*", help="suite/test globs (default: suites.include)")
     p.add_argument("--destructive", action="store_true", help="allow flash-erasing tests")
@@ -332,8 +406,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--set", action="append", metavar="TEST:KEY=VAL", help="override a test input")
     p.add_argument("--expect", action="append", metavar="TEST:CLAUSE", help="add an expected-output check")
     p.add_argument("-n", "--repeat", type=int, default=1, help="run each selected test N times")
+    if name == "all":
+        p.add_argument("--safe", action="store_true", help="skip destructive / manual / slow tests")
+        p.add_argument("-y", "--yes", action="store_true", help="don't ask before gated tests")
 
-    a = ap.parse_args(argv)
+
+def _dispatch(a, passthrough: list[str]) -> int:
     if a.cmd == "init":
         return cmd_init(a)
     if a.cmd == "list":

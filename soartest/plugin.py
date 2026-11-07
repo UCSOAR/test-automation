@@ -19,6 +19,7 @@ class SoarPlugin:
         self.proto = proto                      # ProtoLink for proto.* tests (or None)
         self.session_state: dict = {}
         self.records: list[dict] = []
+        self.outcomes: dict[str, str] = {}      # case name -> PASS / FAIL / SKIP (from pytest)
 
     # ---- collection ------------------------------------------------------
     def pytest_configure(self, config):
@@ -106,7 +107,11 @@ class SoarPlugin:
         s = case.desc.proto
         if self.proto is None:
             pytest.skip("no protocol UART: set proto.port in soartest.yaml (or --proto-port)")
-        ex = self.proto.send(s.short)
+        from .proto import ProtoError
+        try:
+            ex = self.proto.send(s.short)
+        except ProtoError as e:
+            pytest.fail(f"cannot build the message: {e}", pytrace=False)
         self.records.append({"name": case.name, "test": case.desc.name, "dev": None, "status": ex["status"],
                              "ms": ex["ms"], "msg": "; ".join(f"{c['want']}: {c['detail']}" for c in ex["checks"]
                                                               if c["status"] == "fail"),
@@ -125,6 +130,15 @@ class SoarPlugin:
             pytest.fail("proto check failed:\n" + "\n".join(lines), pytrace=False)
         if ex["status"] == "SKIP":
             pytest.skip("nothing could be checked automatically (connect the debug UART too)")
+
+    def pytest_runtest_logreport(self, report):
+        if "[" not in report.nodeid:
+            return
+        name = report.nodeid.split("[", 1)[1].rsplit("]", 1)[0]
+        if report.when == "call" or report.outcome != "passed":
+            st = "PASS" if report.passed else "SKIP" if report.skipped else "FAIL"
+            if self.outcomes.get(name) != "FAIL":
+                self.outcomes[name] = st
 
     # ---- reporting -------------------------------------------------------
     def pytest_sessionfinish(self, session, exitstatus):

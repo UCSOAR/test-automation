@@ -167,6 +167,7 @@ overrides:
 |---|---|
 | `sts list` | Shows the board's devices and every test, with what will run |
 | `sts list -v imu` | Shows inputs and expected outputs for everything on the IMU |
+| `sts all` | Runs **every** test (on-board, board commands, protobuf), lists the gated ones and asks first; ends with a per-group table. `--safe` skips gated, `-y` doesn't ask |
 | `sts run` | Runs everything selected in `soartest.yaml` |
 | `sts run -p smoke` | Runs a named profile |
 | `sts run imu baro` | Runs every test on those devices |
