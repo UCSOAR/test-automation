@@ -28,7 +28,7 @@
     try {
       info = await api.proto();
       seedFrames(info.recent);
-      if (!portInput) portInput = info.port || '';
+      if (!portInput) portInput = info.port || 'none';
     } catch (e) { info = { connected: false, error: e.message }; }
   }
   // reload the catalogue when the saved config changes
