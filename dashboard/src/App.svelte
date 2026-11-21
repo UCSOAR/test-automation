@@ -1,16 +1,24 @@
 <script>
   import { onMount } from 'svelte';
   import { app, connectEvents, refresh, loadHistory, sensors } from './lib/store.svelte.js';
-  import AllSensors from './pages/AllSensors.svelte';
-  import SensorPage from './pages/SensorPage.svelte';
+  import Home from './pages/Home.svelte';
+  import Sensors from './pages/Sensors.svelte';
+  import Comms from './pages/Comms.svelte';
   import Tests from './pages/Tests.svelte';
-  import Terminal from './pages/Terminal.svelte';
-  import Proto from './pages/Proto.svelte';
   import Connection from './lib/Connection.svelte';
-  import RunAll from './lib/RunAll.svelte';
+
+  const TABS = [
+    { id: 'home', label: 'Run tests' },
+    { id: 'sensors', label: 'Sensors' },
+    { id: 'comms', label: 'Communication' },
+    { id: 'settings', label: 'Test settings' }
+  ];
 
   function loadTab() {
-    try { return localStorage.getItem('soar.tab') || 'sensors'; } catch { return 'sensors'; }
+    try {
+      const t = localStorage.getItem('soar.tab');
+      return TABS.some((x) => x.id === t) ? t : 'home';
+    } catch { return 'home'; }
   }
   let tab = $state(loadTab());
   $effect(() => {
@@ -23,7 +31,6 @@
     for (const d of sensors()) loadHistory(d.name);
   });
 
-  const devTabs = $derived(sensors().map((d) => d.name));
   const failing = $derived(Object.values(app.results).filter((r) => r.status === 'FAIL' || r.status === 'ERROR').length);
 </script>
 
@@ -48,37 +55,29 @@
   </div>
 
   <Connection />
-  <RunAll onStart={() => (tab = 'tests')} />
 </header>
 
 <nav aria-label="Pages">
-  <button class:active={tab === 'sensors'} onclick={() => (tab = 'sensors')}>All sensors</button>
-  {#each devTabs as d}
-    <button class:active={tab === 'dev:' + d} onclick={() => (tab = 'dev:' + d)}>{d}</button>
+  {#each TABS as t}
+    <button class:active={tab === t.id} onclick={() => (tab = t.id)}>
+      {t.label}
+      {#if t.id === 'home'}
+        {#if app.run.active}<span class="pill RUNNING">{app.run.done}/{app.run.total}</span>
+        {:else if failing}<span class="pill FAIL">{failing}</span>{/if}
+      {/if}
+    </button>
   {/each}
-  <span class="sep"></span>
-  <button class:active={tab === 'tests'} onclick={() => (tab = 'tests')}>
-    Tests
-    {#if app.run.active}<span class="pill RUNNING">{app.run.done}/{app.run.total}</span>
-    {:else if failing}<span class="pill FAIL">{failing}</span>{/if}
-  </button>
-  <button class:active={tab === 'terminal'} onclick={() => (tab = 'terminal')}>Terminal</button>
-  <button class:active={tab === 'proto'} onclick={() => (tab = 'proto')}>
-    Proto{#if app.st?.proto && !app.st.proto.connected}<span class="pill idle">off</span>{/if}
-  </button>
 </nav>
 
 <main>
   {#if tab === 'sensors'}
-    <AllSensors onOpen={(d) => (tab = 'dev:' + d)} />
-  {:else if tab.startsWith('dev:')}
-    {#key tab}<SensorPage dev={tab.slice(4)} />{/key}
-  {:else if tab === 'tests'}
+    <Sensors />
+  {:else if tab === 'comms'}
+    <Comms />
+  {:else if tab === 'settings'}
     <Tests />
-  {:else if tab === 'proto'}
-    <Proto />
   {:else}
-    <Terminal />
+    <Home />
   {/if}
 </main>
 
@@ -100,7 +99,6 @@
   }
   nav button { border-color: transparent; background: transparent; white-space: nowrap; display: flex; gap: 6px; align-items: center; }
   nav button.active { background: var(--panel); border-color: var(--line); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
-  .sep { flex: 1; }
   main { padding: 16px; max-width: 1400px; margin: 0 auto; }
   .toast {
     position: fixed; bottom: 16px; right: 16px; background: var(--ink); color: var(--bg);

@@ -109,6 +109,8 @@
 </script>
 
 <div class="page">
+  <p class="muted intro">Advanced: run single tests, change inputs and limits, edit profiles and board commands.
+    For everyday use, the <b>Run tests</b> tab is all you need.</p>
   <!-- ======================= run bar ======================= -->
   <section class="panel runbar">
     <div class="row">
@@ -290,4 +292,5 @@
   td .pill { margin-left: 4px; }
   .cmds input { width: 100%; min-width: 60px; }
   .cmds input[type=checkbox] { width: auto; min-width: 0; }
+  .intro { margin: 0; }
 </style>
