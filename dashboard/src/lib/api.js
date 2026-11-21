@@ -22,5 +22,6 @@ export const api = {
   protoPreview: (text) => req('POST', '/api/proto/preview', { text }),
   protoSend: (text) => req('POST', '/api/proto/send', { text }),
   protoConnect: (port) => req('POST', '/api/proto/connect', { port }),
-  reconnect: (port) => req('POST', '/api/reconnect', port ? { port } : {})
+  ports: () => req('GET', '/api/ports'),
+  reconnect: (port, proto_port) => req('POST', '/api/reconnect', { ...(port ? { port } : {}), ...(proto_port !== undefined ? { proto_port } : {}) })
 };

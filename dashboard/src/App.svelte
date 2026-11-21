@@ -1,12 +1,13 @@
 <script>
   import { onMount } from 'svelte';
   import { app, connectEvents, refresh, loadHistory, sensors } from './lib/store.svelte.js';
-  import { api } from './lib/api.js';
   import AllSensors from './pages/AllSensors.svelte';
   import SensorPage from './pages/SensorPage.svelte';
   import Tests from './pages/Tests.svelte';
   import Terminal from './pages/Terminal.svelte';
   import Proto from './pages/Proto.svelte';
+  import Connection from './lib/Connection.svelte';
+  import RunAll from './lib/RunAll.svelte';
 
   function loadTab() {
     try { return localStorage.getItem('soar.tab') || 'sensors'; } catch { return 'sensors'; }
@@ -16,8 +17,6 @@
     try { localStorage.setItem('soar.tab', tab); } catch { /* storage blocked */ }
   });
 
-  let portInput = $state('');
-
   onMount(async () => {
     await refresh();
     connectEvents();
@@ -26,10 +25,6 @@
 
   const devTabs = $derived(sensors().map((d) => d.name));
   const failing = $derived(Object.values(app.results).filter((r) => r.status === 'FAIL' || r.status === 'ERROR').length);
-
-  async function reconnect() {
-    await api.reconnect(portInput.trim() || undefined);
-  }
 </script>
 
 <header>
@@ -47,15 +42,13 @@
       <span class="muted err" title={app.st.error}>{app.st.error}</span>
     {:else}
       <span class="pill bad">backend offline</span>
-      <span class="muted">start it with <code>./sts dash</code></span>
+      <span class="muted">start it with <code>./soar-test/sts</code></span>
     {/if}
     <span class="pill {app.live ? 'ok' : 'idle'}" title="live event stream">{app.live ? 'live' : 'reconnecting'}</span>
   </div>
 
-  <div class="row reconnect">
-    <input id="port" placeholder="port (COM5, sim…)" bind:value={portInput} size="14" aria-label="Serial port" />
-    <button onclick={reconnect}>Reconnect</button>
-  </div>
+  <Connection />
+  <RunAll onStart={() => (tab = 'tests')} />
 </header>
 
 <nav aria-label="Pages">

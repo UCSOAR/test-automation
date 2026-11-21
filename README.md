@@ -192,6 +192,11 @@ every measured value.
 
 ## Web dashboard (`sts dash`)
 
+**Quick start:** run `./sts` (or `./soar-test/sts` from the board repo) with no arguments. The
+dashboard opens; pick the board's COM port at the top (it's remembered), then press
+**▶ Run all tests**. The small menu next to it chooses whether "all" also includes
+destructive (erase flash, reset), manual (valves, CAN, rocket state) and slow tests.
+
 A local web page for the bench, built with Svelte. It has five parts:
 
 - **All sensors:** live cards for every sensor (values, a sparkline, ok / alarm / stale)

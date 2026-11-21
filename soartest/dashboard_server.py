@@ -10,7 +10,8 @@ One process owns the serial port. The browser talks to it over:
   POST /api/stop             stop a running test batch after the current case
   POST /api/send             {line}  raw line to the board (terminal)
   POST /api/config           {suites, profiles, overrides, commands, dashboard} -> saved
-  POST /api/reconnect        {port?}
+  POST /api/reconnect        {port?, proto_port?}  connect, and remember the ports
+  GET  /api/ports            serial ports on this PC (+ sim)
   GET  /api/proto            protocol UART: port, catalogue (named messages + expectations), recent frames
   POST /api/proto/preview    {text} -> encoded message + bytes + what should happen (nothing sent)
   POST /api/proto/send       {text} -> one exchange: sent, observed on both UARTs, checks
@@ -189,7 +190,7 @@ class Board:
                               "flags": [n for f, n in FLAG_NAMES.items() if c.desc.flags & f],
                               "gated": c.skip_reason,
                               "kind": "command" if c.desc.command else "proto" if c.desc.proto else "board"})
-        keep = ("suites", "profiles", "overrides", "commands", "dashboard")
+        keep = ("suites", "profiles", "overrides", "commands", "dashboard", "run")
         return {
             "connected": bool(d), "error": self.error,
             "port": getattr(d.t, "port", self.cfg["target"]["port"]) if d else self.cfg["target"]["port"],
@@ -351,6 +352,19 @@ class Board:
         return str(path)
 
 
+def list_ports() -> list[dict]:
+    out = []
+    try:
+        from serial.tools import list_ports as lp
+        for p in sorted(lp.comports(), key=lambda p: p.device):
+            out.append({"device": p.device, "description": p.description or "",
+                        "st": p.vid == 0x0483})          # ST-Link / STM32 USB
+    except Exception:                                    # noqa: BLE001 - no pyserial: sim only
+        pass
+    out.append({"device": "sim", "description": "simulated board (no hardware)", "st": False})
+    return out
+
+
 def _is_runner_traffic(ev: dict) -> bool:
     """The runner's own protocol lines (sts ... / @X {...}) - noisy, hidden unless ?raw=1."""
     if ev.get("type") != "line":
@@ -386,6 +400,8 @@ def make_handler(board: Board, hub: Hub):
             if u.path == "/api/readings":
                 dev = parse_qs(u.query).get("dev", [""])[0]
                 return self._json(list(board.history.get(dev, [])))
+            if u.path == "/api/ports":
+                return self._json(list_ports())
             if u.path == "/api/proto":
                 return self._json(board.proto_state())
             if u.path == "/api/events":
@@ -425,7 +441,16 @@ def make_handler(board: Board, hub: Hub):
             if u.path.startswith("/api/proto/"):
                 return self._proto(u.path.rsplit("/", 1)[1], b)
             if u.path == "/api/reconnect":
-                threading.Thread(target=board.connect, args=(b.get("port"),), daemon=True).start()
+                def go():
+                    if "proto_port" in b:
+                        board.cfg["proto"]["port"] = b["proto_port"] or "none"
+                    board.connect(b.get("port"))
+                    try:                                 # next start opens the same ports
+                        config_mod.save_dashboard(board.cfg, {"connection": {
+                            "port": board.cfg["target"]["port"], "proto_port": board.cfg["proto"].get("port")}})
+                    except Exception:                    # noqa: BLE001 - remembering is best effort
+                        pass
+                threading.Thread(target=go, daemon=True).start()
                 return self._json({"ok": True})
             return self._json({"error": "not found"}, 404)
 

@@ -9,7 +9,7 @@ import yaml
 
 CONFIG_NAME = "soartest.yaml"
 DASH_NAME = "soartest.dashboard.yaml"     # written by `sts dash`; sections here replace soartest.yaml's
-DASH_KEYS = ("suites", "profiles", "overrides", "commands", "dashboard", "proto_messages")
+DASH_KEYS = ("suites", "profiles", "overrides", "commands", "dashboard", "proto_messages", "run", "connection")
 TEMPLATE = Path(__file__).parent / "templates" / CONFIG_NAME
 
 DEFAULTS: dict[str, Any] = {
@@ -31,6 +31,9 @@ DEFAULTS: dict[str, Any] = {
     # protocol UART (SoarProto frames). port: null = sim when target.port is sim, else off
     "proto": {"port": None, "baud": 57600, "schema": None, "as": "NODE_DMB", "to": "NODE_PBB",
               "wait_ms": 600, "messages": {}},
+    # set from the dashboard: what "Run all tests" includes, and the last ports used
+    "run": {"destructive": False, "manual": False, "slow": False},
+    "connection": {},
     "dashboard": {"rate_hz": 5, "samples": 1, "devices": [], "history": 600, "alarms": {}},
 }
 
@@ -62,7 +65,7 @@ def load(path: str | None = None, profile: str | None = None, cli: dict | None =
         saved = yaml.safe_load(dash.read_text()) or {}
         for k in DASH_KEYS:
             if k in saved:
-                cfg[k] = _merge(DEFAULTS[k], saved[k]) if k in ("suites", "dashboard") else saved[k]
+                cfg[k] = _merge(DEFAULTS[k], saved[k]) if k in ("suites", "dashboard", "run") else saved[k]
     cfg["_dash_path"] = str(dash)
 
     if profile:
@@ -73,6 +76,11 @@ def load(path: str | None = None, profile: str | None = None, cli: dict | None =
 
     if "proto_messages" in (saved if dash.is_file() else {}):  # dashboard edits of proto.messages
         cfg["proto"]["messages"] = saved["proto_messages"]
+    conn = cfg.get("connection") or {}                 # ports picked in the dashboard (CLI still wins)
+    if conn.get("port"):
+        cfg["target"]["port"] = conn["port"]
+    if conn.get("proto_port") is not None:
+        cfg["proto"]["port"] = conn["proto_port"]
 
     for k, v in (cli or {}).items():          # dotted keys: {"target.port": "sim"}
         if v is None:

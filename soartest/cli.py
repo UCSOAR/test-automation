@@ -347,6 +347,8 @@ def cmd_dash(a) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:                                   # plain `./sts`: open the dashboard
+        argv = ["dash"]
     passthrough: list[str] = []
     if "--" in argv:
         i = argv.index("--")

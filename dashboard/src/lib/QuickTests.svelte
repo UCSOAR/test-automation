@@ -24,15 +24,6 @@
     return { pass, fail, run, skip: rs.length - pass - fail - run };
   }
 
-  async function runAll(gated) {
-    if (gated && !confirm('Run EVERY test, including destructive (flash erase, reset) and manual ' +
-        '(valves, CAN, rocket state) ones?')) return;
-    last = gated ? 'all+' : 'all';
-    try {
-      await api.run({ patterns: [], all: true, destructive: gated, manual: gated, slow: gated });
-    } catch (e) { notify(e.message); }
-  }
-
   async function go(g) {
     last = g.id;
     try {
@@ -56,11 +47,6 @@
       {/if}
     </button>
   {/each}
-  <span class="sep"></span>
-  <button onclick={() => runAll(false)} disabled={app.run.active || !app.st?.connected}
-          class:primary={last === 'all' && !app.run.active} title="every test except destructive / manual / slow">All tests</button>
-  <button onclick={() => runAll(true)} disabled={app.run.active || !app.st?.connected}
-          class:primary={last === 'all+' && !app.run.active} title="every test, gated ones included (asks first)">All + gated</button>
   <label class="row gate" title="lets flash.write / flash.erase / flash.rw and valve messages run">
     <input type="checkbox" bind:checked={allowWrite} />allow flash write/erase &amp; valves
   </label>
@@ -71,6 +57,5 @@
   .lbl { margin-right: 4px; font-size: 13px; }
   button { display: inline-flex; gap: 6px; align-items: center; }
   .gate { font-size: 13px; margin-left: 6px; }
-  .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
   .compact button { padding: 4px 9px; font-size: 13px; }
 </style>
