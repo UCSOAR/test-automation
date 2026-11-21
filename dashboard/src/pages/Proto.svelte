@@ -14,6 +14,11 @@
   let previewErr = $state('');
   let busy = $state(false);
   let portInput = $state('');
+  let ports = $state([]);
+  async function scan() {
+    try { ports = await api.ports(); } catch { ports = [{ device: 'sim', description: 'simulated board' }]; }
+  }
+  scan();
   let hideChatter = $state(true);
   let saveName = $state('');
   let history = [];
@@ -68,7 +73,7 @@
   }
 
   async function connect() {
-    try { info = await api.protoConnect(portInput.trim() || 'none'); }
+    try { info = await api.protoConnect(portInput || 'none'); }
     catch (e) { notify(e.message); }
   }
 
@@ -108,7 +113,11 @@
       <span class="pill bad">not open</span><span class="muted">{info?.error || '…'}</span>
     {/if}
     <span class="grow"></span>
-    <input placeholder="COM8, sim, none" bind:value={portInput} size="10" aria-label="Protocol UART port" />
+    <select bind:value={portInput} onfocus={scan} aria-label="Protocol UART port">
+      <option value="none">off</option>
+      {#each ports as p}<option value={p.device}>{p.device}{p.description ? ' – ' + p.description.slice(0, 32) : ''}</option>{/each}
+      {#if portInput && portInput !== 'none' && !ports.some((p) => p.device === portInput)}<option value={portInput}>{portInput}</option>{/if}
+    </select>
     <button onclick={connect}>Open</button>
     <button onclick={clearProto}>Clear</button>
   </section>
