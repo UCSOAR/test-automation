@@ -284,6 +284,11 @@ class Board:
                 self.hub.publish(ev)
             # rate_hz is per device: a full sweep of all devices takes 1/rate_hz seconds
             period = 1.0 / max(0.2, min(50.0, float(p["rate_hz"]))) / max(1, len(units))
+            # never fill the link: above 60 % of the baud rate either way, back off
+            tp = self.dut.t.throughput() if self.dut else {}
+            busiest = max(tp.get("rx_pct") or 0, tp.get("tx_pct") or 0)
+            if busiest > 60:
+                period *= busiest / 30
             time.sleep(max(0.01, period - (time.monotonic() - t0)))   # never spin: leave the port breathing room
 
     # ---- tests -------------------------------------------------------------
