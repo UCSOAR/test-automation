@@ -56,6 +56,16 @@
     return d;
   }
 
+  // newest value of a channel: drawn as a dot, so a single sample is visible too
+  function lastPoint(ch) {
+    const pts = view.pts;
+    for (let i = pts.length - 1; i >= 0; i--) {
+      const v = pts[i].values[ch];
+      if (typeof v === 'number') return { t: pts[i].t, v };
+    }
+    return null;
+  }
+
   const ticks = $derived([view.hi, (view.hi + view.lo) / 2, view.lo]);
 </script>
 
@@ -79,6 +89,8 @@
       {#if !hidden.includes(ch)}
         <path d={path(ch)} fill="none" stroke={COLORS[i % COLORS.length]} stroke-width={compact ? 1.4 : 1.8}
               stroke-linejoin="round" stroke-linecap="round" />
+        {@const lp = lastPoint(ch)}
+        {#if lp}<circle cx={x(lp.t)} cy={y(lp.v)} r={compact ? 1.8 : 2.6} fill={COLORS[i % COLORS.length]} />{/if}
       {/if}
     {/each}
     {#if !view.pts.length}

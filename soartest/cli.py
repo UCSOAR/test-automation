@@ -8,7 +8,7 @@
   soartest proto                     protobuf terminal: wrap a command in SoarProto, see what happens
   soartest sim  [--com COM11]        run the simulated board as a "UART" (Termite, PuTTY, ...)
   soartest packs                     list the shared driver command packs (for commands: use:)
-  soartest setup-profiler            add the SoarOS ProfilerTask to this board's firmware (safe to re-run)
+  soartest setup-profiler            add the SoarOS ProfilerTask to the firmware (./sts does this by itself)
   soartest all  [--safe] [-y]        run EVERY test: on-board, board commands, protobuf (gates on)
   Add --port sim to any command to use the simulator (no hardware).
 """
@@ -340,29 +340,25 @@ def cmd_packs(a) -> int:
     return 0
 
 
-def _profiler_hint(cfg: dict, ask: bool = False) -> None:
-    """One line when this is a SOAR board repo whose firmware has no profiler yet."""
+def _auto_profiler(cfg: dict) -> None:
+    """On every launch: make sure this board's firmware has the SoarOS profiler
+    (`auto_profiler: false` in soartest.yaml turns this off). Only edits files when
+    something is missing; it is a no-op on later runs."""
     root = Path(cfg["_root"])
-    if not (root / "Components" / "SystemDefines.hpp").is_file():
+    if not cfg.get("auto_profiler", True) or not (root / "Components" / "SystemDefines.hpp").is_file():
         return
     from . import profiler_setup
     try:
-        missing = [n for n, ok, _ in profiler_setup.check(root) if not ok]
-    except OSError:
-        return
-    if not missing:
-        return
-    print(f"{C['y']}profiler not set up in this firmware (missing: {', '.join(missing)}){C['x']}")
-    if ask and sys.stdin.isatty():
-        try:
-            yes = input("set it up now? edits the firmware sources, you then rebuild + flash [y/N] ")
-        except EOFError:
-            yes = ""
-        if yes.strip().lower() in ("y", "yes"):
-            done = profiler_setup.apply(root)
-            print(f"{len(done)} file(s) changed - rebuild and flash, then press Profile in the dashboard")
+        if profiler_setup.ready(root):
             return
-    print(f"{C['d']}  (later: ./sts setup-profiler){C['x']}")
+        print(f"{C['b']}adding the SoarOS profiler to this firmware{C['x']}")
+        done = profiler_setup.apply(root, say=lambda m: print(f"{C['d']}{m}{C['x']}"))
+    except (OSError, SystemExit) as e:
+        print(f"{C['y']}profiler not added: {e}{C['x']}")
+        return
+    if done:
+        print(f"{C['y']}{len(done)} firmware file(s) changed: rebuild and flash, then press Profile "
+              f"(undo with git checkout, or set auto_profiler: false){C['x']}")
 
 
 def cmd_setup_profiler(a) -> int:
@@ -387,7 +383,7 @@ def cmd_dash(a) -> int:
         from .webbuild import ensure_built
         ensure_built()
     cfg = _load(a)
-    _profiler_hint(cfg, ask=True)
+    _auto_profiler(cfg)
     return serve(cfg, host=a.host, port=a.http, open_browser=not a.no_browser)
 
 

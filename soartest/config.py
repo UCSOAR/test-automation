@@ -23,6 +23,7 @@ DEFAULTS: dict[str, Any] = {
         "bench": {"include": ["*"], "destructive": True},
     },
     "overrides": {},
+    "auto_profiler": True,          # ./sts adds the SoarOS profiler to the firmware if it's missing
     "commands": {"auto": True},     # tests from the board's DebugTask.cpp (autoconfig.py)
     "hooks": [],
     "tests_dir": None,

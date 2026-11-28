@@ -55,7 +55,7 @@
     <label class="row"><input type="checkbox" bind:checked={repeat} />every 3 s</label>
     <span class="tabs" role="tablist">
       <button role="tab" class:on={view === 'table'} aria-selected={view === 'table'} onclick={() => (view = 'table')}>Table</button>
-      <button role="tab" class:on={view === 'graph'} aria-selected={view === 'graph'} onclick={() => (view = 'graph')}>Graph</button>
+      <button role="tab" class:on={view === 'graph'} aria-selected={view === 'graph'} onclick={() => { view = 'graph'; repeat = true; }}>Graph</button>
     </span>
     {#if rep}
       <span class="grow"></span>
@@ -82,7 +82,7 @@
       </div>
       <Chart rows={heapHist} channels={['free', 'lowest']} windowS={span} height={160} />
     </div>
-    <p class="muted small">{cpuHist.length} sample{cpuHist.length === 1 ? '' : 's'}. Tick "every 3 s" to keep adding points. CPU % is the share since the board started, as ProfilerTask reports it.</p>
+    <p class="muted small">{cpuHist.length} sample{cpuHist.length === 1 ? '' : 's'}. New points every 3 s while "every 3 s" is ticked. CPU % is the share since the board started, as ProfilerTask reports it.</p>
   {:else if rep}
     <table>
       <thead><tr><th>Task</th><th>State</th><th class="r">Prio</th><th class="cpu">CPU</th><th class="r">Stack free</th></tr></thead>

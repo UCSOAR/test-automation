@@ -426,8 +426,8 @@ debug command (`commands: {auto: true}`, the default):
 The result is in `test/commands.auto.yaml`. Your own commands file always wins: an auto test
 for a command you already test is dropped, and `auto: {skip: [cmd, ...]}` leaves commands out.
 
-If the firmware has no profiler yet, `./sts` offers to add it (`./sts setup-profiler` does the
-same at any time). It copies the fixed `ProfilerTask` + `RunTimeStatsTimer.c` into
+If the firmware has no profiler yet, `./sts` adds it by itself (`auto_profiler: false` in
+soartest.yaml turns that off; `./sts setup-profiler` does only this step). It copies the fixed `ProfilerTask` + `RunTimeStatsTimer.c` into
 `SoarOS/Profiler` and edits `FreeRTOSConfig.h`, `SystemDefines.hpp`, `main_system.cpp`,
 `DebugTask.cpp` and `.cproject`. It is safe to run again; check `git diff`, rebuild and flash.
 
