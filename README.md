@@ -119,7 +119,8 @@ overwritten): `soartest.yaml`, `test/commands.yaml` (`auto: true`: a test per De
 command), `sts`/`sim` launchers in the root, `soar-test` left out of the CubeIDE build
 (`.cproject`), the log folders in `.gitignore`, and the SoarOS profiler in the firmware.
 Review with `git status`, rebuild and flash, and from then on just run `./sts`.
-`--no-setup` skips all of it.
+Every launch checks what is already set up and only does what is missing, so there is
+nothing to pass: on a set-up repo it changes nothing.
 
 ### Test shell firmware (optional, for `sensor.*` / `flash.*` tests)
 

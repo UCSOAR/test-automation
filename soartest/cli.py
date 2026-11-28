@@ -42,7 +42,6 @@ def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--baud", type=int)
     p.add_argument("-p", "--profile", help="named profile from soartest.yaml")
     p.add_argument("--proto-port", help="protocol UART (SoarProto frames): COM port, 'sim' or 'none'")
-    p.add_argument("--no-setup", action="store_true", help="don't set up the repo or add the profiler on launch")
 
 
 _BOOTSTRAPPED = False
@@ -52,7 +51,7 @@ def _bootstrap(a) -> None:
     """First launch in a board repo: write soartest.yaml, test/commands.yaml, the root
     launchers, the .cproject exclusion and .gitignore lines (see bootstrap.py)."""
     global _BOOTSTRAPPED
-    if _BOOTSTRAPPED or getattr(a, "no_setup", False):
+    if _BOOTSTRAPPED:
         return
     _BOOTSTRAPPED = True
     from . import bootstrap
@@ -83,7 +82,7 @@ def _load(a) -> dict:
     if getattr(a, "can", None):
         cli["can.enabled"] = True
     cfg = config_mod.load(a.config, a.profile, cli)
-    if not getattr(a, "no_setup", False) and str(cfg["target"].get("port")) != "sim":
+    if str(cfg["target"].get("port")) != "sim":
         _auto_profiler(cfg)
     return cfg
 
