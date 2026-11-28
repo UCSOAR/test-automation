@@ -8,6 +8,7 @@
   soartest proto                     protobuf terminal: wrap a command in SoarProto, see what happens
   soartest sim  [--com COM11]        run the simulated board as a "UART" (Termite, PuTTY, ...)
   soartest packs                     list the shared driver command packs (for commands: use:)
+  soartest setup-profiler            add the SoarOS ProfilerTask to this board's firmware (safe to re-run)
   soartest all  [--safe] [-y]        run EVERY test: on-board, board commands, protobuf (gates on)
   Add --port sim to any command to use the simulator (no hardware).
 """
@@ -339,12 +340,54 @@ def cmd_packs(a) -> int:
     return 0
 
 
+def _profiler_hint(cfg: dict, ask: bool = False) -> None:
+    """One line when this is a SOAR board repo whose firmware has no profiler yet."""
+    root = Path(cfg["_root"])
+    if not (root / "Components" / "SystemDefines.hpp").is_file():
+        return
+    from . import profiler_setup
+    try:
+        missing = [n for n, ok, _ in profiler_setup.check(root) if not ok]
+    except OSError:
+        return
+    if not missing:
+        return
+    print(f"{C['y']}profiler not set up in this firmware (missing: {', '.join(missing)}){C['x']}")
+    if ask and sys.stdin.isatty():
+        try:
+            yes = input("set it up now? edits the firmware sources, you then rebuild + flash [y/N] ")
+        except EOFError:
+            yes = ""
+        if yes.strip().lower() in ("y", "yes"):
+            done = profiler_setup.apply(root)
+            print(f"{len(done)} file(s) changed - rebuild and flash, then press Profile in the dashboard")
+            return
+    print(f"{C['d']}  (later: ./sts setup-profiler){C['x']}")
+
+
+def cmd_setup_profiler(a) -> int:
+    from . import profiler_setup
+    cfg = _load(a)
+    root = Path(cfg["_root"])
+    print(f"{C['b']}setting up the SoarOS profiler in {root}{C['x']}")
+    done = profiler_setup.apply(root)
+    for name, ok, what in profiler_setup.check(root):
+        print(f"  {C['g'] + 'ok' if ok else C['r'] + 'missing'}{C['x']}  {name:<18} {C['d']}{what}{C['x']}")
+    if done:
+        print(f"{len(done)} file(s) changed (see git diff). Rebuild + flash, then 'profile' in the terminal "
+              f"or the dashboard's Profiler section.")
+    else:
+        print("nothing to change: the profiler is already set up.")
+    return 0 if profiler_setup.ready(root) else 1
+
+
 def cmd_dash(a) -> int:
     from .dashboard_server import serve
     if not getattr(a, "no_build", False):
         from .webbuild import ensure_built
         ensure_built()
     cfg = _load(a)
+    _profiler_hint(cfg, ask=True)
     return serve(cfg, host=a.host, port=a.http, open_browser=not a.no_browser)
 
 
@@ -393,6 +436,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("packs", help="list the shared driver command packs")
     _common(p)
 
+    p = sub.add_parser("setup-profiler", help="add the SoarOS ProfilerTask to this board's firmware")
+    _common(p)
+
     for name in ("run", "all"):
         p = sub.add_parser(name, help="run tests (extra pytest args after --)" if name == "run" else
                            "run EVERY test, gated ones included (asks first; --safe skips them, -y doesn't ask)")
@@ -432,6 +478,8 @@ def _dispatch(a, passthrough: list[str]) -> int:
         return cmd_sim(a)
     if a.cmd == "packs":
         return cmd_packs(a)
+    if a.cmd == "setup-profiler":
+        return cmd_setup_profiler(a)
     return cmd_run(a, passthrough)
 
 

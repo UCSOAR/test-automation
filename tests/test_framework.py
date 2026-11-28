@@ -418,3 +418,80 @@ def test_profiler_run_on_sim(tmp_path, monkeypatch):
         assert r["ok"] and r["summary"]["min_stack_task"] == "CANTask" and r["summary"]["min_stack_free"] == 212
     finally:
         dut.t.close()
+
+
+# ---- auto-configuration from DebugTask.cpp ------------------------------------------
+DEBUGTASK_CPP = r'''
+#include "DebugTask.hpp"
+void DebugTask::HandleDebugMessage(const char *msg)
+{
+    if (strncmp(msg, "rsc ", 4) == 0) { FlightTask::Inst().SendCommand(Command(CONTROL_ACTION, 1)); }
+    else if (strcmp(msg, "sysreset") == 0) { SOAR_ASSERT(false, "System reset requested"); }
+    else if (strcmp(msg, "sysinfo") == 0) { SOAR_PRINT("Current System Free Heap: %d Bytes\n", 1); }
+    else if (strcmp(msg, "ptc") == 0) { SOAR_PRINT("Debug 'Pressure Transducer' Sample (PSI)\n"); }
+    else if (strcmp(msg, "vopen") == 0) { GPIO::Vent::Open(); }
+    // else if (strcmp(msg, "commented") == 0) { }
+    else if (strcmp(msg, "fclear") == 0) { SOAR_PRINT("erasing flash\n"); }
+    else if (strcmp(msg, "gps_start") == 0) { while (1) { osDelay(1000); } }
+    else if (strcmp(msg, "dumpy") == 0) { SOAR_PRINT("here it come\n"); }
+    else if (strcmp(msg, "quiet") == 0) { x = 1; }
+    else { SOAR_PRINT("Debug, unknown command: %s\n", msg); }
+}
+'''
+
+
+def test_autoconfig_from_debugtask():
+    import re
+    from soartest.autoconfig import generate
+    tree, notes = generate(DEBUGTASK_CPP)
+    assert tree["use"] == ["system"]                                # sysinfo + sysreset -> system pack
+    d = tree["debug"]
+    assert set(d) == {"ptc", "vopen", "fclear", "quiet"}           # commented / looping / dump / args left out
+    assert re.search(d["ptc"], "Debug 'Pressure Transducer' Sample (PSI)")   # regex chars escaped
+    assert d["vopen"] == {"manual": True}                          # GPIO, prints nothing
+    assert d["fclear"] == {"expect": "erasing flash", "destructive": True}
+    assert d["quiet"] == {}                                         # pass if not rejected
+    assert any("rsc" in n for n in notes) and any("gps_start" in n for n in notes)
+
+
+def test_autoconfig_merges_under_board_file(tmp_path, monkeypatch):
+    from soartest.commands import parse
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "Components").mkdir()
+    (tmp_path / "Components" / "DebugTask.cpp").write_text(DEBUGTASK_CPP)
+    (tmp_path / "soartest.yaml").write_text(
+        "commands:\n  auto: {skip: [quiet]}\n  mine:\n    ptc: 'Pressure Transducer'\n")
+    cfg = config.load(cli={"target.port": "sim"})
+    specs = {c.name: c for c in parse(cfg["commands"])}
+    assert "cmd.mine.ptc" in specs and "cmd.debug.ptc" not in specs      # own entry wins, no duplicate
+    assert "cmd.debug.quiet" not in specs and "cmd.debug.vopen" in specs and "cmd.system.sysinfo" in specs
+    assert (tmp_path / "test" / "commands.auto.yaml").is_file()
+
+
+def test_setup_profiler_on_a_board(tmp_path):
+    from soartest import profiler_setup as ps
+    r = tmp_path
+    (r / "Core" / "Inc").mkdir(parents=True)
+    (r / "Components").mkdir()
+    (r / "SoarOS").mkdir()
+    (r / "Core" / "Inc" / "FreeRTOSConfig.h").write_bytes(
+        b"#define X 1\r\n/* USER CODE BEGIN Defines */\r\n/* USER CODE END Defines */\r\n")
+    (r / "Components" / "SystemDefines.hpp").write_text("#ifndef A\n#define A\nconstexpr int x = 1;\n#endif\n")
+    (r / "Components" / "main_system.cpp").write_text(
+        '#include "DebugTask.hpp"\nvoid run_main() {\n\tDebugTask::Inst().InitTask();\n\t//Foo::Inst().InitTask();\n}\n')
+    (r / "Components" / "DebugTask.cpp").write_text(DEBUGTASK_CPP)
+    (r / ".cproject").write_text('<entry excluding="a|SoarOS/Profiler" kind="sourcePath" name=""/>\n'
+                                 '<entry excluding="Profiler" kind="sourcePath" name="SoarOS"/>\n')
+    assert not ps.ready(r)
+    assert len(ps.apply(r, say=lambda *a: None)) == 8
+    assert ps.ready(r) and ps.apply(r, say=lambda *a: None) == []      # second run changes nothing
+    cfg = (r / "Core" / "Inc" / "FreeRTOSConfig.h").read_bytes()
+    assert b"GetStatsTimerCount" in cfg and b"\n" not in cfg.replace(b"\r\n", b"")   # CRLF kept
+    main = (r / "Components" / "main_system.cpp").read_text()
+    assert main.index("ProfilerTask::Inst().InitTask()") > main.index("DebugTask::Inst().InitTask()")
+    assert '#include "../SoarOS/Profiler/ProfilerTask.hpp"' in main
+    dbg = (r / "Components" / "DebugTask.cpp").read_text()
+    assert dbg.index('"profile"') < dbg.index('"sysinfo"') and "ProfilerTask.hpp" in dbg
+    assert (r / ".cproject").read_text() == ('<entry excluding="a" kind="sourcePath" name=""/>\n'
+                                             '<entry kind="sourcePath" name="SoarOS"/>\n')
+    assert (r / "SoarOS" / "Profiler" / "RunTimeStatsTimer.c").is_file()

@@ -23,7 +23,7 @@ DEFAULTS: dict[str, Any] = {
         "bench": {"include": ["*"], "destructive": True},
     },
     "overrides": {},
-    "commands": {},
+    "commands": {"auto": True},     # tests from the board's DebugTask.cpp (autoconfig.py)
     "hooks": [],
     "tests_dir": None,
     "report_dir": "test-reports",

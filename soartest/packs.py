@@ -107,4 +107,41 @@ def load_commands(spec, root: str | Path) -> dict:
         base = path.parent
         spec = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     dirs = [base / "packs", root / "test" / "packs", PACK_DIR]
-    return expand(spec, dirs)
+    spec = dict(spec)
+    auto = spec.pop("auto", None)
+    manual = expand(spec, dirs)
+    if not auto:
+        return manual
+    return merge_auto(manual, auto, root, dirs)
+
+
+def merge_auto(manual: dict, auto, root: Path, dirs: list[Path]) -> dict:
+    """Add tests generated from the board's DebugTask.cpp (see autoconfig.py).
+    `auto: true`, or `auto: {skip: [cmd, ...]}` to leave commands out.
+    A command already tested in `manual` is not added again."""
+    from .autoconfig import auto_tree
+    from .commands import parse
+    tree = auto_tree(root)
+    if not tree:
+        return manual
+    skip = set((auto.get("skip") if isinstance(auto, dict) else None) or [])
+    have = {c.send for c in parse(manual)}
+    generated = expand(tree, dirs)
+    for c in parse(generated):
+        if c.send in have or c.send in skip:
+            _drop(generated, c.name.split(".")[1:])
+    return _merge(generated, manual)                 # the board's own file wins
+
+
+def _drop(tree: dict, path: list[str]) -> None:
+    node, stack = tree, []
+    for p in path[:-1]:
+        if not isinstance(node.get(p), dict):
+            return
+        stack.append((node, p))
+        node = node[p]
+    node.pop(path[-1], None)
+    from .commands import SETTINGS
+    for parent, key in reversed(stack):            # remove blocks left with only settings
+        if all(k in SETTINGS for k in parent[key]):
+            parent.pop(key)

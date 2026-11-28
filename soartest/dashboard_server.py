@@ -113,8 +113,12 @@ class Board:
                 self.dut, self.error = dut, ""
             except BaseException as e:      # SystemExit from autodetect included
                 self.error = str(e) or e.__class__.__name__
-            if self.dut and not self.poll["devices"]:
-                self.poll["devices"] = [d.name for d in self.all_devices() if d.cls == "sensor"]
+            if self.dut:
+                # Only poll sensors this board really has (a list left over from another
+                # board or the simulator would send commands it doesn't know).
+                have = [d.name for d in self.all_devices() if d.cls == "sensor"]
+                saved = [d for d in (self.cfg["dashboard"].get("devices") or []) if d in have]
+                self.poll["devices"] = saved or have
             self.connect_proto()
         self.hub.publish({"type": "state"})
 
@@ -231,10 +235,16 @@ class Board:
             cmds = self.cmd_sensors()
             # one poll unit per board query: a command feeding several sensors runs once
             units: list = []
+            board_devs = {x.name for x in self.dut.devices}
             for d in devs:
+                if d not in cmds and (d not in board_devs or not self.dut.shell):
+                    continue                     # not on this board: never send it
                 key = cmds[d][0].name if d in cmds and not any(x.name == d for x in self.dut.devices) else d
                 if key not in units:
                     units.append(key)
+            if not units:
+                time.sleep(0.2)
+                continue
             unit = units[i % len(units)]
             i += 1
             t0 = time.monotonic()

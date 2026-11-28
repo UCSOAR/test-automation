@@ -412,7 +412,25 @@ simulated too, so all of this runs without hardware (and in CI).
 > **Firmware note:** `MEV.cpp` prints `closed` in `OpenMEV()` and `opened` in
 > `CloseMEV()`. The labels are swapped. The simulator copies that on purpose.
 
-## Profiler (SoarOS `ProfilerTask`)
+## Automatic setup
+
+Every `./sts` run reads the board's `Components/**/DebugTask.cpp` and makes a test for each
+debug command (`commands: {auto: true}`, the default):
+
+- known commands use the shared packs (`sysinfo`/`sysreset` -> system, `profile` -> profiler,
+  `sensors` -> polling_task, `flash_test` -> flash_mx66)
+- any other command expects the first text it prints, or just that it isn't rejected
+- reset/erase commands are gated *destructive*; valves, rocket state, CAN and GPIO are *manual*
+- commands that never return, stream (dump) or take arguments are left out
+
+The result is in `test/commands.auto.yaml`. Your own commands file always wins: an auto test
+for a command you already test is dropped, and `auto: {skip: [cmd, ...]}` leaves commands out.
+
+If the firmware has no profiler yet, `./sts` offers to add it (`./sts setup-profiler` does the
+same at any time). It copies the fixed `ProfilerTask` + `RunTimeStatsTimer.c` into
+`SoarOS/Profiler` and edits `FreeRTOSConfig.h`, `SystemDefines.hpp`, `main_system.cpp`,
+`DebugTask.cpp` and `.cproject`. It is safe to run again; check `git diff`, rebuild and flash.
+
 
 DAQ and FCB run the SoarOS profiler task (`SoarOS/Profiler`). Debug command `profile`
 starts it, `stop profiling` stops it; while on it prints every 2 s:
@@ -435,7 +453,8 @@ change aren't needed. Enabled in `Core/Inc/FreeRTOSConfig.h` (`USER CODE BEGIN D
 `configGENERATE_RUN_TIME_STATS 1`; set it to 0 to compile the profiler out).
 
 The dashboard's **Profiler** section sends `profile`, reads one table and sends
-`stop profiling` (or repeats every 3 s); stacks under 256 B are red. The `profiler` pack
+`stop profiling` (or repeats every 3 s); stacks under 256 B are red. Its **Graph** tab plots
+CPU % per task and the heap over the samples taken. The `profiler` pack
 makes it a test (`cmd.system.profile`) that fails if the heap ever dropped under 1 KB
 (`with: {min_heap: ...}`).
 
