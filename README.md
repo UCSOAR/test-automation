@@ -412,29 +412,32 @@ simulated too, so all of this runs without hardware (and in CI).
 > **Firmware note:** `MEV.cpp` prints `closed` in `OpenMEV()` and `opened` in
 > `CloseMEV()`. The labels are swapped. The simulator copies that on purpose.
 
-## Profiler (`prof`)
+## Profiler (SoarOS `ProfilerTask`)
 
-`Components/Profiler/SoarProfiler.{hpp,cpp}` (in DAQ and FCB) adds the debug command
-`prof`. It measures every FreeRTOS task for 500 ms and prints:
+DAQ and FCB run the SoarOS profiler task (`SoarOS/Profiler`). Debug command `profile`
+starts it, `stop profiling` stops it; while on it prints every 2 s:
 
 ```
-PROF begin tasks=12 window_ms=500
-PROF task=PollingTask state=blocked prio=3 cpu=6.1 stack_free=980
-...
-PROF summary idle=88.6 heap_free=19296 heap_min=18640 min_stack_free=212 min_stack_task=CANTask
-PROF end
+Task Name, Task State, Task Priority, Stack High Water Mark (words), Task CPU Usage
+
+IDLE, Ready, 0, 103, 88%
+CANTask, Blocked, 2, 53, 3%
+Tmr Svc, Blocked, 2, 965, <1%
+
+Free Heap (bytes), Min Ever Free Heap (bytes)
+19296, 18640
 ```
 
-`cpu` is the share of CPU time in the window; `stack_free` is the least stack the task has
-ever had left (bytes). CPU time comes from the Cortex-M7 cycle counter (DWT), so no timer
-or pin is used. It needs four lines in `Core/Inc/FreeRTOSConfig.h` under
-`USER CODE BEGIN Defines` (kept when CubeMX regenerates): `configUSE_TRACE_FACILITY 1`,
-`configGENERATE_RUN_TIME_STATS 1` and the two DWT macros (see that file).
+CPU % is FreeRTOS run-time stats (share since boot). The stack column is the least stack the
+task has ever had left. The run-time counter is `SoarOS/Profiler/RunTimeStatsTimer.c`: the
+Cortex-M7 cycle counter scaled to 20 kHz, so the README's spare hardware timer and CubeMX
+change aren't needed. Enabled in `Core/Inc/FreeRTOSConfig.h` (`USER CODE BEGIN Defines`,
+`configGENERATE_RUN_TIME_STATS 1`; set it to 0 to compile the profiler out).
 
-The dashboard's **Profiler** section shows it as a table (Profile, or every 3 s). The
-`profiler` pack makes it a test (`cmd.system.profile`) that fails if any task has under
-128 B of stack left, the heap ever dropped under 1 KB, or idle time is under 5 %
-(change with `with: {min_stack: ..., min_heap: ..., min_idle: ...}`).
+The dashboard's **Profiler** section sends `profile`, reads one table and sends
+`stop profiling` (or repeats every 3 s); stacks under 256 B are red. The `profiler` pack
+makes it a test (`cmd.system.profile`) that fails if the heap ever dropped under 1 KB
+(`with: {min_heap: ...}`).
 
 ## Board commands from driver packs (`use:`)
 

@@ -354,44 +354,67 @@ def test_board_without_test_shell_runs_command_tests():
 
 
 # ---- profiler ----------------------------------------------------------------------
-FIRMWARE_PROF = [   # exact format of Components/Profiler/SoarProfiler.cpp
-    "PROF begin tasks=3 window_ms=500",
-    "PROF task=IDLE state=ready prio=0 cpu=90.0 stack_free=1200",
-    "PROF task=Tmr_Svc state=blocked prio=2 cpu=0.1 stack_free=880",
-    "PROF task=CANTask state=blocked prio=3 cpu=5.0 stack_free=120",
-    "PROF summary idle=90.0 heap_free=19296 heap_min=18640 min_stack_free=120 min_stack_task=CANTask",
-    "PROF end",
+FIRMWARE_PROF = [   # what SoarOS/Profiler/ProfilerTask.cpp prints (after the transport splits lines)
+    "\x1b[2J\x1b[HTask Name, Task State, Task Priority, Stack High Water Mark (words), Task CPU Usage",
+    "",
+    "IDLE, Ready, 0, 108, 90%",
+    "Tmr Svc, Blocked, 2, 236, <1%",
+    "CANTask, Blocked, 2, 30, 5%",
+    "ProfilerTask, Executing, 1, 300, ?",
+    "",
+    "Free Heap (bytes), Min Ever Free Heap (bytes)",
+    "19296, 512",
 ]
 
 
 def test_profiler_parse():
     from soartest import profiler
     r = profiler.parse(["noise", *FIRMWARE_PROF])
-    assert r["ok"] and r["window_ms"] == 500
-    assert [t["task"] for t in r["tasks"]] == ["IDLE", "CANTask", "Tmr_Svc"]          # busiest first
-    assert r["tasks"][1] == {"task": "CANTask", "state": "blocked", "prio": 3, "cpu": 5.0, "stack_free": 120}
-    assert r["summary"]["heap_min"] == 18640 and r["summary"]["min_stack_task"] == "CANTask"
-    assert not profiler.parse(FIRMWARE_PROF[:-1])["ok"]                                # no PROF end
-    assert profiler.parse(["PROF error more than 32 tasks"])["error"] == "more than 32 tasks"
+    assert r["ok"], r
+    assert [t["task"] for t in r["tasks"]] == ["IDLE", "CANTask", "Tmr Svc", "ProfilerTask"]   # busiest first
+    tmr = next(t for t in r["tasks"] if t["task"] == "Tmr Svc")                                  # space in the name
+    assert tmr == {"task": "Tmr Svc", "state": "Blocked", "prio": 2, "stack_free": 944, "stack_words": 236,
+                   "cpu": 0.0, "cpu_text": "<1%"}
+    assert r["summary"] == {"heap_free": 19296, "heap_min": 512, "min_stack_free": 120,
+                            "min_stack_task": "CANTask", "idle": 90.0}
+    assert not profiler.parse(FIRMWARE_PROF[:-1])["ok"]                     # heap numbers missing
+    assert not profiler.parse(["Debug, unknown command: profile"])["ok"]
 
 
-def test_profiler_pack_checks(tmp_path, monkeypatch):
-    """The pack's limits catch a task that is about to overflow its stack."""
+def test_profiler_pack(tmp_path, monkeypatch):
+    """`profile`, values from the table, then `stop profiling`; a too-low heap fails the check."""
     from soartest.commands import parse, run as run_command
     monkeypatch.chdir(tmp_path)
     (tmp_path / "soartest.yaml").write_text("commands:\n  use: [profiler]\n")
     cfg = config.load(cli={"target.port": "sim"})
     spec = {c.name: c for c in parse(cfg["commands"])}["cmd.system.profile"]
+    assert spec.send == "profile" and spec.then == "stop profiling"
     dut = Dut(open_transport("sim", 0, cfg))
+    sent = []
+    dut.t.listeners.append(lambda d, line: sent.append(line) if d == ">" else None)
     try:
         r = run_command(dut, spec)
-        assert r.status == "PASS" and r.values["min_stack_free"] == 212 and r.values["idle"] == 88.6, r.msg
+        assert r.status == "PASS" and r.values["heap_min"] == 18640, r.msg
+        assert sent[-1] == "stop profiling"
     finally:
         dut.t.close()
-    # board whose CANTask has only 120 B of stack left
-    dut = Dut(open_transport("sim", 0, {"commands": {"x": {"send": "prof", "sim": FIRMWARE_PROF}}}))
+    low_heap = {"commands": {"x": {"send": "profile", "sim": FIRMWARE_PROF}}}      # heap_min 512 < 1024
+    dut = Dut(open_transport("sim", 0, low_heap))
     try:
         r = run_command(dut, spec)
-        assert r.status == "FAIL" and "min_stack_free" in r.msg, r.msg
+        assert r.status == "FAIL" and "heap_min" in r.msg, r.msg
+    finally:
+        dut.t.close()
+
+
+def test_profiler_run_on_sim(tmp_path, monkeypatch):
+    from soartest import profiler
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "soartest.yaml").write_text("commands:\n  use: [profiler]\n")
+    cfg = config.load(cli={"target.port": "sim"})
+    dut = Dut(open_transport("sim", 0, cfg))
+    try:
+        r = profiler.run(dut, timeout_s=3)
+        assert r["ok"] and r["summary"]["min_stack_task"] == "CANTask" and r["summary"]["min_stack_free"] == 212
     finally:
         dut.t.close()

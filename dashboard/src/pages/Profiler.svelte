@@ -1,5 +1,5 @@
 <script>
-  // CPU time and stack headroom per FreeRTOS task (board command "prof").
+  // SoarOS ProfilerTask: every task's state, priority, CPU % and stack headroom ("profile").
   import { app } from '../lib/store.svelte.js';
   import { api } from '../lib/api.js';
 
@@ -32,7 +32,7 @@
     <label class="row"><input type="checkbox" bind:checked={repeat} />every 3 s</label>
     {#if rep}
       <span class="grow"></span>
-      <span class="num">idle {rep.summary.idle}%</span>
+      {#if rep.summary.idle !== null && rep.summary.idle !== undefined}<span class="num">idle {rep.summary.idle}%</span>{/if}
       <span class="num">heap free {rep.summary.heap_free} B (lowest {rep.summary.heap_min} B)</span>
     {/if}
   </div>
@@ -46,13 +46,13 @@
             <td class="mono">{t.task}</td>
             <td class="muted">{t.state}</td>
             <td class="num r">{t.prio}</td>
-            <td class="cpu"><span class="barbg"><span class="barfg" style:width={Math.min(100, Number(t.cpu)) + '%'}></span></span><span class="num">{Number(t.cpu).toFixed(1)}%</span></td>
-            <td class="num r" class:bad={low(t)}>{t.stack_free} B</td>
+            <td class="cpu"><span class="barbg"><span class="barfg" style:width={Math.min(100, t.cpu ?? 0) + '%'}></span></span><span class="num">{t.cpu_text}</span></td>
+            <td class="num r" class:bad={low(t)} title="{t.stack_words} words">{t.stack_free} B</td>
           </tr>
         {/each}
       </tbody>
     </table>
-    <p class="muted small">CPU over the last {rep.window_ms} ms. Stack free is the least stack each task has ever had left; under {rep.stack_low} B is shown in red.</p>
+    <p class="muted small">CPU is the share of time since the board started. Stack free is the least stack each task has ever had left; under {rep.stack_low} B is red.</p>
   {/if}
 </div>
 

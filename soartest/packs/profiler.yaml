@@ -1,28 +1,29 @@
-about: FreeRTOS profiler - debug command "prof" prints CPU % and stack headroom per task, plus heap
-drivers: Components/Profiler/SoarProfiler (needs configUSE_TRACE_FACILITY + configGENERATE_RUN_TIME_STATS)
+about: SoarOS ProfilerTask - "profile" prints every task's state, priority, stack high-water mark and CPU %, plus heap
+drivers: SoarOS/Profiler/ProfilerTask + RunTimeStatsTimer.c (FreeRTOSConfig.h configGENERATE_RUN_TIME_STATS 1)
 block: system
 params:
-  cmd: prof
-  min_stack: 128                     # bytes every task must still have spare
+  cmd: profile
+  stop: stop profiling
   min_heap: 1024                     # bytes of heap that must never be used up
-  min_idle: 5                        # % CPU left idle (below = the board is overloaded)
 commands:
   profile:
     send: "${cmd}"
-    expect: "PROF end"
+    then: "${stop}"                  # turn the 2 s table off again afterwards
+    expect: ["Task Name, Task State", "Min Ever Free Heap"]
     values:
-      idle: 'PROF summary idle=(\d+\.\d+)'
-      heap_free: 'heap_free=(\d+)'
-      heap_min: 'heap_min=(\d+)'
-      min_stack_free: 'min_stack_free=(\d+)'
-    check: "min_stack_free >= ${min_stack}; heap_min >= ${min_heap}; idle >= ${min_idle}"
-    timeout_ms: 3000
-    sim: ["PROF begin tasks=6 window_ms=500",
-          "PROF task=IDLE state=ready prio=0 cpu=88.6 stack_free=412",
-          "PROF task=PollingTask state=blocked prio=3 cpu=6.1 stack_free=980",
-          "PROF task=CANTask state=blocked prio=3 cpu=2.9 stack_free=212",
-          "PROF task=FlashTask state=blocked prio=2 cpu=1.4 stack_free=1544",
-          "PROF task=DebugTask state=running prio=2 cpu=0.6 stack_free=1320",
-          "PROF task=Tmr_Svc state=blocked prio=2 cpu=0.0 stack_free=3860",
-          "PROF summary idle=88.6 heap_free=19296 heap_min=18640 min_stack_free=212 min_stack_task=CANTask",
-          "PROF end"]
+      heap_free: 'Min Ever Free Heap \(bytes\)\n(\d+), \d+'
+      heap_min: 'Min Ever Free Heap \(bytes\)\n\d+, (\d+)'
+    check: "heap_min >= ${min_heap}"
+    timeout_ms: 5000
+    sim: ["\x1b[2J\x1b[HTask Name, Task State, Task Priority, Stack High Water Mark (words), Task CPU Usage",
+          "",
+          "IDLE, Ready, 0, 103, 88%",
+          "PollingTask, Blocked, 3, 245, 6%",
+          "CANTask, Blocked, 2, 53, 3%",
+          "FlashTask, Blocked, 3, 386, 1%",
+          "DebugTask, Blocked, 2, 330, <1%",
+          "ProfilerTask, Executing, 1, 402, <1%",
+          "Tmr Svc, Blocked, 2, 965, <1%",
+          "",
+          "Free Heap (bytes), Min Ever Free Heap (bytes)",
+          "19296, 18640"]

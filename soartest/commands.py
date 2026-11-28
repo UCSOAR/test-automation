@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from .dut import F_DESTRUCTIVE, F_MANUAL, F_SLOW, RunResult, TestDesc
 
 SETTINGS = {"send", "expect", "not", "timeout_ms", "manual", "destructive", "slow",
-            "reboots", "help", "wait_ms", "values", "check", "sim", "live"}
+            "reboots", "help", "wait_ms", "values", "check", "sim", "live", "then"}
 INHERITED = {"not", "timeout_ms", "manual", "destructive", "slow", "wait_ms"}
 DEFAULT_TIMEOUT_MS = 500
 
@@ -61,6 +61,7 @@ class CommandSpec:
     check: str = ""                 # expectation over the values: "pressure in [3e4,1.1e5]"
     sim: list = field(default_factory=list)      # what the simulator replies
     live: bool = False              # dashboard polls it as a live sensor (read-only commands only)
+    then: str = ""                  # line sent after the reply (e.g. turn a stream off again)
 
 
 def _list(v) -> list[str]:
@@ -102,7 +103,7 @@ def parse(tree: dict | None, prefix: str = "cmd", inherited: dict | None = None)
             flags=flags, reboots=bool(cfg.get("reboots")), wait_ms=int(cfg.get("wait_ms", 0)),
             help=str(cfg.get("help", "")), values=dict(cfg.get("values") or {}),
             check=str(cfg.get("check") or ""), sim=_sim_lines(cfg.get("sim")),
-            live=bool(cfg.get("live"))))
+            live=bool(cfg.get("live")), then=str(cfg.get("then") or "")))
     return out
 
 
@@ -128,6 +129,8 @@ def sim_replies(cfg: dict | None) -> dict[str, list[str]]:
             out[c.send] = list(c.expect)
         else:
             out.setdefault(c.send, [])
+        if c.then:
+            out.setdefault(c.then, [])                   # follow-up line: silent in the sim
     return out
 
 
@@ -176,6 +179,8 @@ def run(dut, c: CommandSpec, boot_wait_s: float = 3.0) -> RunResult:
         if want and all(p.search(text) for p in want) and not quiet_until:
             quiet_until = time.monotonic() + 0.15   # grab trailing lines, then stop
     ms = int((time.monotonic() - t0) * 1000)
+    if c.then:
+        dut.t.write_line(c.then)
     text = "\n".join(lines)
 
     problems = [f"no reply matching /{p.pattern}/" for p in pats if not p.search(text)]
