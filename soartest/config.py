@@ -14,7 +14,9 @@ TEMPLATE = Path(__file__).parent / "templates" / CONFIG_NAME
 
 DEFAULTS: dict[str, Any] = {
     "board": "soar",
-    "target": {"port": "auto", "baud": 115200, "boot_wait_s": 2.0},
+    # tx_gap_ms: least time between lines sent to the board; rx_quiet_ms: wait until the
+    # board has been quiet this long before sending (up to 300 ms). Real ports only.
+    "target": {"port": "auto", "baud": 115200, "boot_wait_s": 2.0, "tx_gap_ms": 50, "rx_quiet_ms": 20},
     "can": {"enabled": False, "interface": "virtual", "channel": "vcan0", "bitrate": 500000},
     "suites": {"include": ["*"], "exclude": [], "destructive": False, "slow": False, "manual": False},
     "profiles": {                   # built in, so `-p smoke` works with no soartest.yaml
@@ -35,7 +37,7 @@ DEFAULTS: dict[str, Any] = {
     # set from the dashboard: what "Run all tests" includes, and the last ports used
     "run": {"destructive": False, "manual": False, "slow": False},
     "connection": {},
-    "dashboard": {"rate_hz": 5, "samples": 1, "devices": [], "history": 600, "alarms": {}},
+    "dashboard": {"rate_hz": 2, "samples": 1, "devices": [], "history": 600, "alarms": {}},
 }
 
 

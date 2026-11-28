@@ -39,6 +39,7 @@ from . import config as config_mod
 from .commands import as_tests as command_tests
 from .proto import ProtoError
 from .protolink import as_tests as proto_tests, open_proto
+from .uart_tests import as_tests as uart_tests
 from .dut import FLAG_NAMES, Dut
 from .seriallog import open_log
 from .selection import build_cases
@@ -180,7 +181,7 @@ class Board:
 
     # ---- state -------------------------------------------------------------
     def cases(self):
-        tests = sorted(self.tests + command_tests(self.cfg) + proto_tests(self.cfg), key=lambda t: t.name)
+        tests = sorted(self.tests + command_tests(self.cfg) + proto_tests(self.cfg) + uart_tests(self.cfg), key=lambda t: t.name)
         return build_cases(tests, self.cfg)
 
     def state(self) -> dict:
@@ -302,7 +303,7 @@ class Board:
         for g in ("destructive", "slow", "manual"):
             if body.get(g):
                 cfg["suites"][g] = True
-        tests = sorted(self.tests + command_tests(cfg) + proto_tests(cfg), key=lambda t: t.name)
+        tests = sorted(self.tests + command_tests(cfg) + proto_tests(cfg) + uart_tests(cfg), key=lambda t: t.name)
         cases = build_cases(tests, cfg, body.get("patterns") or None)
         plugin = SoarPlugin(cfg, self.dut, cases, self.proto)
 
@@ -559,6 +560,17 @@ def serve(cfg: dict, host: str = "127.0.0.1", port: int = 8765, open_browser: bo
     board = Board(cfg, hub)
     board.connect()
     threading.Thread(target=board.poll_loop, daemon=True).start()
+
+    def link_stats():                        # UART throughput for the terminal, once a second
+        while True:
+            time.sleep(1.0)
+            d = board.dut
+            if d is not None:
+                try:
+                    hub.publish({"type": "link", **d.t.throughput()})
+                except Exception:            # noqa: BLE001 - stats are best effort
+                    pass
+    threading.Thread(target=link_stats, daemon=True).start()
     srv = ThreadingHTTPServer((host, port), make_handler(board, hub))
     srv.daemon_threads = True
     url = f"http://{host}:{port}/"

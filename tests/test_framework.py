@@ -495,3 +495,53 @@ def test_setup_profiler_on_a_board(tmp_path):
     assert (r / ".cproject").read_text() == ('<entry excluding="a" kind="sourcePath" name=""/>\n'
                                              '<entry kind="sourcePath" name="SoarOS"/>\n')
     assert (r / "SoarOS" / "Profiler" / "RunTimeStatsTimer.c").is_file()
+
+
+# ---- UART link tests and pacing ---------------------------------------------------
+def test_uart_debug_tests_on_sim():
+    from soartest import uart_tests
+    dut = Dut(open_transport("sim", 0))
+    try:
+        dut.hello()
+        for fn in (uart_tests.echo, uart_tests.burst, uart_tests.reply):
+            r = fn(dut, {})
+            assert r.status == "PASS", (r.name, r.msg, r.values)
+        assert {t.name for t in uart_tests.as_tests({})} == {"uart.debug_echo", "uart.debug_burst", "uart.debug_reply"}
+    finally:
+        dut.t.close()
+
+
+def test_uart_echo_catches_corruption():
+    from soartest import uart_tests
+    from soartest.transport import Transport
+
+    class Garbling(Transport):                       # flips one character of every echo
+        port = "fake"
+
+        def _write(self, s):
+            self._rx("Debug, unknown command: " + (s[:-1] + "#" if s.startswith("zz") else s))
+
+    r = uart_tests.echo(Dut(Garbling()), {})
+    assert r.status == "FAIL" and r.values["echoed"] == 0
+
+
+def test_tx_pacing_and_throughput():
+    import time
+    from soartest.transport import Transport
+
+    class Wire(Transport):
+        port = "fake"
+
+        def _write(self, s):
+            pass
+
+    t = Wire()
+    t.baud, t.tx_gap_s = 115200, 0.03
+    stamps = []
+    t.listeners.append(lambda d, line: stamps.append(time.monotonic()) if d == ">" else None)
+    for _ in range(5):
+        t.write_line("sysinfo")
+    gaps = [b - a for a, b in zip(stamps, stamps[1:])]
+    assert min(gaps) >= 0.029                       # never faster than the gap
+    th = t.throughput(5.0)
+    assert th["tx_lines"] == 5 and th["tx_bytes"] == 5 * 9 and th["capacity_bps"] == 11520

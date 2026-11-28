@@ -20,7 +20,8 @@ export const app = $state({
   raw: false,          // also stream the runner's @-protocol lines
   results: {},         // case name -> {status, msg, ms, values, expect}
   run: { active: false, total: 0, done: 0, counts: null },
-  toast: ''
+  toast: '',
+  link: null           // UART throughput {tx_bps, rx_bps, baud, tx_pct, rx_pct, ...}
 });
 
 let pending = false;
@@ -105,6 +106,9 @@ function onEvent(ev) {
     case 'line':
       pushCapped(buf.lines, ev, MAX_LINES);
       bump();
+      break;
+    case 'link':
+      app.link = ev;
       break;
     case 'frame':
       pushCapped(buf.frames, ev, 1000);

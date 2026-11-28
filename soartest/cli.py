@@ -26,6 +26,7 @@ from .dut import Dut, DutError
 from .hooks import load_hook_files
 from .commands import as_tests as command_tests
 from .protolink import as_tests as proto_tests
+from .uart_tests import as_tests as uart_tests
 from .selection import build_cases, expand
 from .seriallog import open_log
 from .transport import open_transport
@@ -106,7 +107,7 @@ def cmd_list(a) -> int:
     cfg = _load(a)
     dut = _connect(cfg, "list")
     try:
-        tests = sorted(dut.list_tests() + command_tests(cfg) + proto_tests(cfg), key=lambda t: t.name)
+        tests = sorted(dut.list_tests() + command_tests(cfg) + proto_tests(cfg) + uart_tests(cfg), key=lambda t: t.name)
         devices = dut.devices
     finally:
         dut.close()
@@ -173,7 +174,7 @@ def cmd_run(a, passthrough: list[str]) -> int:
     load_hook_files(cfg.get("hooks"), cfg["_root"])
     try:
         dut = _connect(cfg)
-        tests = sorted(dut.list_tests() + command_tests(cfg) + proto_tests(cfg), key=lambda t: t.name)
+        tests = sorted(dut.list_tests() + command_tests(cfg) + proto_tests(cfg) + uart_tests(cfg), key=lambda t: t.name)
     except DutError as e:
         print(f"{C['r']}{e}{C['x']}")
         return 3

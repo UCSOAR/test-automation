@@ -5,6 +5,8 @@ import os
 import queue
 import subprocess
 import threading
+import time
+from collections import deque
 from pathlib import Path
 
 PKG_ROOT = Path(__file__).resolve().parent.parent
@@ -19,6 +21,48 @@ class Transport:
         self.noise: list[str] = []          # non-protocol lines (firmware logs)
         self.log = None                     # SerialLog: every line in/out, timestamped
         self.listeners: list = []           # callables(direction, line) - the dashboard taps here
+        self.baud = 0                       # 0 = no real wire (simulator)
+        # pacing (real ports only): the board's debug task reads one line at a time into a
+        # small buffer, so never send faster than it can take them
+        self.tx_gap_s = 0.0                 # least time between two lines we send
+        self.rx_quiet_s = 0.0               # wait for the board to stop printing first ...
+        self.rx_quiet_max_s = 0.0           # ... but not longer than this
+        self._last_tx = 0.0
+        self._last_rx = 0.0
+        self._tx_lock = threading.Lock()
+        self.counts = {"tx_bytes": 0, "rx_bytes": 0, "tx_lines": 0, "rx_lines": 0}
+        self._recent: deque = deque()       # (time, direction, bytes) for the last few seconds
+
+    def _count(self, d: str, nbytes: int) -> None:
+        now = time.monotonic()
+        k = "tx" if d == ">" else "rx"
+        self.counts[k + "_bytes"] += nbytes
+        self.counts[k + "_lines"] += 1
+        self._recent.append((now, k, nbytes))
+        while self._recent and now - self._recent[0][0] > 5.0:
+            self._recent.popleft()
+
+    def throughput(self, window_s: float = 2.0) -> dict:
+        """Bytes per second each way over the last window, and how much of the baud rate that is."""
+        now = time.monotonic()
+        tx = sum(b for t, k, b in list(self._recent) if k == "tx" and now - t <= window_s) / window_s
+        rx = sum(b for t, k, b in list(self._recent) if k == "rx" and now - t <= window_s) / window_s
+        cap = self.baud / 10 if self.baud else 0          # 8N1: 10 bits per byte
+        return {"tx_bps": round(tx), "rx_bps": round(rx), "baud": self.baud,
+                "capacity_bps": cap, "tx_pct": round(100 * tx / cap, 1) if cap else None,
+                "rx_pct": round(100 * rx / cap, 1) if cap else None,
+                "tx_gap_ms": round(self.tx_gap_s * 1000), **self.counts}
+
+    def _pace(self, nbytes: int) -> None:
+        if not self.baud:
+            return
+        wire = nbytes * 10 / self.baud                    # time the line itself takes on the wire
+        quiet_until = time.monotonic() + self.rx_quiet_max_s
+        while time.monotonic() - self._last_rx < self.rx_quiet_s and time.monotonic() < quiet_until:
+            time.sleep(0.005)                             # the board is still printing
+        wait = self._last_tx + max(self.tx_gap_s, wire) - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
 
     def _notify(self, d: str, line: str) -> None:
         for fn in list(self.listeners):
@@ -28,6 +72,8 @@ class Transport:
                 pass
 
     def _rx(self, line: str) -> None:
+        self._last_rx = time.monotonic()
+        self._count("<", len(line.encode("utf-8", "replace")) + 2)
         if self.log:
             self.log.rx(line)
         self._notify("<", line)
@@ -68,10 +114,14 @@ class Transport:
             self._q.get_nowait()
 
     def write_line(self, s: str) -> None:
-        if self.log:
-            self.log.tx(s)
-        self._notify(">", s)
-        self._write(s)
+        with self._tx_lock:                 # dashboard, poller and terminal share the port
+            self._pace(len(s) + 2)
+            if self.log:
+                self.log.tx(s)
+            self._notify(">", s)
+            self._write(s)
+            self._last_tx = time.monotonic()
+            self._count(">", len(s.encode("utf-8", "replace")) + 2)
 
     def _write(self, s: str) -> None:
         raise NotImplementedError
@@ -90,6 +140,8 @@ class SerialTransport(Transport):
         # serial_for_url: COM7, /dev/ttyACM0, or socket://host:port (e.g. `sts sim --tcp`)
         self.ser = serial.serial_for_url(port, baud, timeout=0.05)
         self.ser.reset_input_buffer()
+        self.baud = int(baud)
+        self.tx_gap_s, self.rx_quiet_s, self.rx_quiet_max_s = 0.05, 0.02, 0.3
         threading.Thread(target=self._pump, args=(self._read,), daemon=True).start()
 
     def _read(self):
@@ -187,4 +239,10 @@ def open_transport(port: str, baud: int, cfg: dict | None = None) -> Transport:
         port = autodetect_port()
     if port.startswith("tcp:"):                       # tcp:7000 -> socket://localhost:7000
         port = "socket://localhost:" + port[4:]
-    return SerialTransport(port, baud)
+    t = SerialTransport(port, baud)
+    tc = (cfg or {}).get("target") or {}
+    if "tx_gap_ms" in tc:
+        t.tx_gap_s = max(0.0, float(tc["tx_gap_ms"]) / 1000)
+    if "rx_quiet_ms" in tc:
+        t.rx_quiet_s = max(0.0, float(tc["rx_quiet_ms"]) / 1000)
+    return t

@@ -37,6 +37,7 @@ class TestDesc:
     devices: list = field(default_factory=list)     # filled from @D lines
     command: object = None                          # CommandSpec for cmd.* tests
     proto: object = None                            # ProtoSpec for proto.* tests
+    host: object = None                             # callable(dut, cfg) -> RunResult: host-side test (uart.debug_*)
 
     @property
     def suite(self) -> str:

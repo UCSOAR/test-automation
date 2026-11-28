@@ -67,6 +67,15 @@
       <div class="ln" class:tx={l.dir === '>'}><span class="t">{clock(l.t)}</span><span>{l.dir} {l.text}</span></div>
     {/each}
   </div>
+  {#if app.link}
+    {@const L = app.link}
+    <div class="rate num" class:hot={(L.rx_pct ?? 0) > 80 || (L.tx_pct ?? 0) > 80}
+         title="bytes per second over the last 2 s; 8N1 = 10 bits per byte">
+      TX {L.tx_bps} B/s{#if L.tx_pct !== null} ({L.tx_pct}%){/if} · RX {L.rx_bps} B/s{#if L.rx_pct !== null} ({L.rx_pct}%){/if}
+      {#if L.baud} of {L.baud} baud ({L.capacity_bps} B/s) · {L.tx_gap_ms} ms between commands{:else} · simulator{/if}
+      · {L.tx_lines} sent, {L.rx_lines} received
+    </div>
+  {/if}
   <div class="in">
     <input class="mono" bind:value={line} onkeydown={keys} placeholder="command" aria-label="Command" disabled={!app.st?.connected} />
     <button onclick={send} disabled={!app.st?.connected}>Send</button>
@@ -83,5 +92,7 @@
   .t { color: var(--muted); }
   .tx { color: var(--accent); }
   .in { display: flex; gap: 6px; }
+  .rate { font-size: 12px; color: var(--muted); }
+  .rate.hot { color: var(--bad); }
   .in input { flex: 1; }
 </style>

@@ -50,6 +50,8 @@ class SoarPlugin:
             return self._execute_command(case)
         if case.desc.proto is not None:
             return self._execute_proto(case)
+        if case.desc.host is not None:
+            return self._execute_host(case)
 
         args = {**case.desc.arg_defaults(), **case.args}
         if case.dev:
@@ -102,6 +104,15 @@ class SoarPlugin:
             reply = "\n".join(f"    | {l}" for l in res.values["reply"].splitlines()) or "    | (no reply)"
             pytest.fail(f"command check failed: {res.msg}\n  sent:   {c.send!r}\n"
                         f"  wanted: {case.desc.help}\n  reply ({res.ms} ms):\n{reply}", pytrace=False)
+
+    def _execute_host(self, case: Case) -> None:
+        res = case.desc.host(self.board, self.cfg)
+        self.records.append({"name": case.name, "test": case.desc.name, "dev": None, "status": res.status,
+                             "ms": res.ms, "msg": res.msg, "args": res.args, "values": res.values,
+                             "expect": case.desc.help})
+        if res.status != "PASS":
+            vals = " ".join(f"{k}={v}" for k, v in res.values.items())
+            pytest.fail(f"{case.name}: {res.msg}\n  {vals}", pytrace=False)
 
     def _execute_proto(self, case: Case) -> None:
         s = case.desc.proto
