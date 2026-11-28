@@ -21,15 +21,21 @@ find_python() {
   return 1
 }
 
-if [ ! -x "$VBIN/soartest" ] && [ ! -x "$VBIN/soartest.exe" ] || [ ! -f "$VENV/.stamp" ] \
-   || [ "$HERE/pyproject.toml" -nt "$VENV/.stamp" ]; then
+# 1. no venv yet: create it (never re-create: its python.exe may be running,
+#    e.g. when this .venv is activated, and Windows can't overwrite it)
+if [ ! -x "$VBIN/python" ] && [ ! -x "$VBIN/python.exe" ]; then
   PY="$(find_python)" || { echo "[sts] need Python >= 3.9 on PATH (python.org installer, tick 'Add to PATH')"; exit 1; }
   echo "[sts] setting up python env with '$PY' (one time)..."
   $PY -m venv "$VENV"
   if [ -d "$VENV/Scripts" ]; then VBIN="$VENV/Scripts"; else VBIN="$VENV/bin"; fi
   "$VBIN/python" -m pip install -q --upgrade pip
+fi
+
+# 2. install / update soartest into it when new or when pyproject.toml changed
+if [ ! -f "$VENV/.stamp" ] || [ "$HERE/pyproject.toml" -nt "$VENV/.stamp" ]; then
+  echo "[sts] installing soar-test into $VENV ..."
   # relative path: native Windows Python can't read Git Bash paths like /c/Users/...
-  (cd "$HERE" && "$VBIN/python" -m pip install -q -e ".[can]")
+  (cd "$HERE" && "$VBIN/python" -m pip install -q -e ".[can]") || exit 1
   touch "$VENV/.stamp"
 fi
 
