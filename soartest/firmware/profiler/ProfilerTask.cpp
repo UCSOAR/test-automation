@@ -14,6 +14,7 @@
  ************************************/
 #include "ProfilerTask.hpp"
 #include "SystemDefines.hpp"
+#include "CubeTask.hpp"
 #include <cstring>
 #include <cstdio>
 
@@ -37,6 +38,18 @@ namespace {
 
     // Copy the padded name field (up to the first tab) and trim trailing spaces.
     // Names may contain spaces ("Tmr Svc"), so fields are split on tabs only.
+    // SOAR_PRINT drops a line when the print queue is full, and busy sensor tasks keep it
+    // nearly full. This task has the lowest priority, so wait (up to 250 ms) for free slots
+    // before each line instead of losing the table.
+    void WaitForPrintRoom() {
+        for (int i = 0; i < 250; i++) {
+            if (CubeTask::Inst().GetEventQueue()->GetQueueMessageCount() + 3 < UART_TASK_QUEUE_DEPTH_OBJS) {
+                return;
+            }
+            vTaskDelay(pdMS_TO_TICKS(1));
+        }
+    }
+
     char* ReadName(char* line, char* name, size_t size) {
         char* tab = strchr(line, '\t');
         if (tab == nullptr) {
@@ -161,12 +174,13 @@ void ProfilerTask::CollectCPUStats(TaskProfile* list, size_t count) {
 
 void ProfilerTask::DisplayTable(TaskProfile* list, size_t count) {
     // print profile message for tasks
+    WaitForPrintRoom();
     SOAR_PRINT("Task Name, Task State, Task Priority, Stack High Water Mark (words), Task CPU Usage\r\n\n");
 
     for (size_t i = 0; i < count; i++) {
         const TaskProfile& p = list[i];
+        WaitForPrintRoom();
         SOAR_PRINT("%s, %s, %d, %d, %s\r\n", p.name, p.state, p.priority, p.stackRemaining, p.cpuPercent);
-        vTaskDelay(pdMS_TO_TICKS(5));   // the print queue holds 10 lines: let it drain
     }
 }
 
@@ -178,6 +192,7 @@ void ProfilerTask::ProfileSystem() {
     }
 
     // clear terminal, previous task profiles
+    WaitForPrintRoom();
     SOAR_PRINT("\033[2J\033[H");
 
     // collect profile stats, display profile stat table
@@ -186,6 +201,8 @@ void ProfilerTask::ProfileSystem() {
     DisplayTable(profiles, count);
 
     // display heap stats
+    WaitForPrintRoom();
     SOAR_PRINT("\r\nFree Heap (bytes), Min Ever Free Heap (bytes)");
+    WaitForPrintRoom();
     SOAR_PRINT("\r\n%lu, %lu\r\n", (unsigned long)xPortGetFreeHeapSize(), (unsigned long)xPortGetMinimumEverFreeHeapSize());
 }

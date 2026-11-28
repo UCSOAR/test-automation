@@ -545,3 +545,29 @@ def test_tx_pacing_and_throughput():
     assert min(gaps) >= 0.029                       # never faster than the gap
     th = t.throughput(5.0)
     assert th["tx_lines"] == 5 and th["tx_bytes"] == 5 * 9 and th["capacity_bps"] == 11520
+
+
+def test_bootstrap_sets_up_a_new_board_repo(tmp_path, monkeypatch):
+    """First launch in a repo with only soar-test cloned: config, commands file,
+    launchers, .cproject exclusion and .gitignore appear once; a second run changes nothing."""
+    from soartest import bootstrap
+    root = tmp_path / "NewBoard"
+    (root / "Components" / "Debug").mkdir(parents=True)
+    (root / "Components" / "Debug" / "DebugTask.cpp").write_text(
+        'void DebugTask::HandleDebugMessage(const char* msg) {\n'
+        '  if (strcmp(msg, "sysinfo") == 0) { SOAR_PRINT("Heap\\n"); }\n}\n')
+    (root / ".git").mkdir()
+    (root / ".cproject").write_text(
+        '<entry excluding="Drivers/x" flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name=""/>\n'
+        '<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Core"/>\n')
+    monkeypatch.setattr(bootstrap, "SOAR_TEST", root / "soar-test")
+    (root / "soar-test").mkdir()
+    done = bootstrap.ensure(root, say=lambda m: None)
+    for f in ("soartest.yaml", "test/commands.yaml", "sts", "sts.cmd", "sim", "sim.cmd", ".cproject", ".gitignore"):
+        assert f in done, f
+    cp = (root / ".cproject").read_text()
+    assert 'excluding="soar-test|Drivers/x"' in cp and 'name="Core"' in cp and cp.count("soar-test") == 1
+    assert "auto: true" in (root / "test" / "commands.yaml").read_text()
+    assert "debug_log/" in (root / ".gitignore").read_text()
+    assert bootstrap.board_root(root / "soar-test") == root
+    assert bootstrap.ensure(root, say=lambda m: None) == []

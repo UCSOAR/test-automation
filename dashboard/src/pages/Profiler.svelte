@@ -46,12 +46,22 @@
     if (repeat) timer = setInterval(once, 3000);
     return () => clearInterval(timer);
   });
+  // Stop: no more repeats, and tell the board to stop printing the table
+  // (also stops a "profile" typed in the terminal)
+  let stopping = $state(false);
+  async function stop() {
+    repeat = false;
+    stopping = true;
+    try { await api.send('stop profiling'); err = ''; } catch (e) { err = e.message; }
+    stopping = false;
+  }
   const low = (t) => rep && t.stack_free < rep.stack_low;
 </script>
 
 <div class="page">
   <div class="bar">
     <button class="primary" onclick={once} disabled={busy || !app.st?.connected || app.run.active}>{busy ? 'Measuring' : 'Profile'}</button>
+    <button onclick={stop} disabled={stopping || !app.st?.connected}>Stop</button>
     <label class="row"><input type="checkbox" bind:checked={repeat} />every 3 s</label>
     <span class="tabs" role="tablist">
       <button role="tab" class:on={view === 'table'} aria-selected={view === 'table'} onclick={() => (view = 'table')}>Table</button>

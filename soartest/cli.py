@@ -42,16 +42,50 @@ def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--baud", type=int)
     p.add_argument("-p", "--profile", help="named profile from soartest.yaml")
     p.add_argument("--proto-port", help="protocol UART (SoarProto frames): COM port, 'sim' or 'none'")
+    p.add_argument("--no-setup", action="store_true", help="don't set up the repo or add the profiler on launch")
+
+
+_BOOTSTRAPPED = False
+
+
+def _bootstrap(a) -> None:
+    """First launch in a board repo: write soartest.yaml, test/commands.yaml, the root
+    launchers, the .cproject exclusion and .gitignore lines (see bootstrap.py)."""
+    global _BOOTSTRAPPED
+    if _BOOTSTRAPPED or getattr(a, "no_setup", False):
+        return
+    _BOOTSTRAPPED = True
+    from . import bootstrap
+    found = Path(a.config) if a.config else config_mod.find_config()
+    root = found.resolve().parent if found else bootstrap.board_root()
+    if root is None or not bootstrap.is_board(root):
+        return
+    lines: list[str] = []
+    try:
+        done = bootstrap.ensure(root, say=lines.append)
+    except OSError as e:
+        print(f"{C['y']}setup skipped: {e}{C['x']}")
+        return
+    if done:
+        print(f"{C['b']}setting up soar-test in {root}{C['x']}")
+        for l in lines:
+            print(f"{C['d']}{l}{C['x']}")
+    if not a.config:
+        a.config = str(root / config_mod.CONFIG_NAME)
 
 
 def _load(a) -> dict:
+    _bootstrap(a)
     cli = {"target.port": a.port, "target.baud": a.baud, "proto.port": getattr(a, "proto_port", None)}
     for flag in ("destructive", "slow", "manual"):
         if getattr(a, flag, False):
             cli[f"suites.{flag}"] = True
     if getattr(a, "can", None):
         cli["can.enabled"] = True
-    return config_mod.load(a.config, a.profile, cli)
+    cfg = config_mod.load(a.config, a.profile, cli)
+    if not getattr(a, "no_setup", False) and str(cfg["target"].get("port")) != "sim":
+        _auto_profiler(cfg)
+    return cfg
 
 
 def _open(cfg: dict, tag: str):
@@ -405,7 +439,6 @@ def cmd_dash(a) -> int:
         from .webbuild import ensure_built
         ensure_built()
     cfg = _load(a)
-    _auto_profiler(cfg)
     _firmware_hint(cfg)
     return serve(cfg, host=a.host, port=a.http, open_browser=not a.no_browser)
 

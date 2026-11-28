@@ -21,6 +21,7 @@ from pathlib import Path
 FIRMWARE = Path(__file__).parent / "firmware" / "profiler"
 FILES = ("ProfilerTask.cpp", "ProfilerTask.hpp", "RunTimeStatsTimer.c")
 OLD_MARKER = "std::vector<TaskProfile>"            # the original ProfilerTask (buffer overflow, see notes)
+CURRENT_MARKER = "WaitForPrintRoom"     # the version that waits for print-queue room
 
 CONFIG_BLOCK = """/* SoarOS profiler (SoarOS/Profiler/ProfilerTask, debug commands "profile" / "stop profiling").
    The run-time counter is SoarOS/Profiler/RunTimeStatsTimer.c: the Cortex-M7 DWT cycle
@@ -86,7 +87,7 @@ def check(root: Path) -> list[tuple[str, bool, str]]:
     b = Board(root)
     out = []
     files_ok = all((b.prof_dir / f).is_file() for f in FILES)
-    fixed = files_ok and OLD_MARKER not in (b.prof_dir / "ProfilerTask.cpp").read_text(errors="replace")
+    fixed = files_ok and CURRENT_MARKER in (b.prof_dir / "ProfilerTask.cpp").read_text(errors="replace")
     out.append(("profiler sources", fixed, str(b.prof_dir.relative_to(b.root))))
     cfg = b.config.read_text(errors="replace") if b.config.is_file() else ""
     out.append(("FreeRTOSConfig.h", bool(re.search(r"#define\s+configGENERATE_RUN_TIME_STATS\s+1", cfg))
@@ -132,8 +133,8 @@ def apply(root: Path, say=print) -> list[str]:
             cur, crlf = _read(dst)
             if cur == new:
                 continue
-            if f == "ProfilerTask.cpp" and OLD_MARKER not in cur and "listBuffer" in cur:
-                continue                                  # already the fixed version (maybe edited): keep
+            if f == "ProfilerTask.cpp" and CURRENT_MARKER in cur:
+                continue                                  # already the current version (maybe edited): keep
             if f == "ProfilerTask.hpp" and "PROFILER_MAX_TASKS" in cur:
                 continue
         else:

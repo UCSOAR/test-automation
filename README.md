@@ -105,7 +105,23 @@ One-off tests cover everything else: `uart.echo`, `uart.loopback`, `can.loopback
 The board's own debug commands (`sysinfo`, `ptc`, `openMEV` …) are tested as `cmd.*`,
 configured entirely in `soartest.yaml`; see [Testing the board's own commands](#testing-the-boards-own-commands-commands).
 
-## Add to the SOAR repo (one time)
+## Add to a board repo (one time)
+
+Clone (or `git submodule add`) this repo as `soar-test/` in the board repo root, then run it:
+
+```sh
+git submodule add https://github.com/UCSOAR/test-automation.git soar-test
+./soar-test/sts            # Windows cmd: soar-test\sts
+```
+
+That's all. The first launch sets the repo up by itself (each step only once, nothing is
+overwritten): `soartest.yaml`, `test/commands.yaml` (`auto: true`: a test per DebugTask
+command), `sts`/`sim` launchers in the root, `soar-test` left out of the CubeIDE build
+(`.cproject`), the log folders in `.gitignore`, and the SoarOS profiler in the firmware.
+Review with `git status`, rebuild and flash, and from then on just run `./sts`.
+`--no-setup` skips all of it.
+
+### Test shell firmware (optional, for `sensor.*` / `flash.*` tests)
 
 ```sh
 git submodule add https://github.com/UCSOAR/test-automation.git tools/soar-test
