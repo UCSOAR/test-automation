@@ -1,15 +1,44 @@
 <script>
   // Plain serial terminal: what the board prints, and a line to type into.
-  import { app, notify, uartLines, clearLines } from '../lib/store.svelte.js';
+  import { app, notify, uartLines, uartCount, clearLines } from '../lib/store.svelte.js';
   import { api } from '../lib/api.js';
-  import { clock } from '../lib/util.js';
+  import { clock, downloadText } from '../lib/util.js';
 
   let line = $state('');
   let box = $state();
   let history = [];
   let hpos = -1;
 
-  const shown = $derived(uartLines(500));
+  // Pause freezes what is shown; lines keep arriving (and are still logged and saved).
+  let paused = $state(false);
+  let frozen = $state([]);
+  let pausedAt = 0;
+  const live = $derived(uartLines(500));
+  const shown = $derived(paused ? frozen : live);
+  const newSincePause = $derived(paused ? uartLines(3000).filter((l) => l.t > pausedAt).length : 0);
+  function togglePause() {
+    if (!paused) { frozen = live; pausedAt = live.length ? live[live.length - 1].t : Date.now() / 1000; }
+    paused = !paused;
+  }
+
+  const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
+  const pad = (n, w = 2) => String(n).padStart(w, '0');
+  function stamp(t) {
+    const d = new Date(t * 1000);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ` +
+      `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+  }
+  const csvCell = (v) => `"${String(v).replace(/"/g, '""')}"`;
+  function saveCsv() {
+    const lines = uartLines();
+    if (!lines.length) { notify('Nothing to save yet'); return; }
+    const rows = ['time,direction,text', ...lines.map((l) =>
+      [stamp(l.t), l.dir === '>' ? 'sent' : 'received', l.text.replace(ANSI, '')].map(csvCell).join(','))];
+    const now = stamp(Date.now() / 1000).replace(/[: ]/g, '-').replace(/\.\d+$/, '');
+    downloadText(`terminal_${now}.csv`, rows.join('\r\n') + '\r\n', 'text/csv');
+    notify(`Saved ${lines.length} lines`);
+  }
+
   $effect(() => {
     shown.length;
     if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 80) queueMicrotask(() => (box.scrollTop = box.scrollHeight));
@@ -41,7 +70,9 @@
   <div class="in">
     <input class="mono" bind:value={line} onkeydown={keys} placeholder="command" aria-label="Command" disabled={!app.st?.connected} />
     <button onclick={send} disabled={!app.st?.connected}>Send</button>
-    <button onclick={clearLines}>Clear</button>
+    <button onclick={togglePause} class:primary={paused}>{paused ? `Resume (${newSincePause} new)` : 'Pause'}</button>
+    <button onclick={saveCsv} disabled={!uartCount()}>Save CSV</button>
+    <button onclick={() => { clearLines(); frozen = []; }}>Clear</button>
   </div>
 </div>
 
