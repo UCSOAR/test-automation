@@ -351,3 +351,47 @@ def test_board_without_test_shell_runs_command_tests():
     assert dut.shell is False and info["n"] == 0 and dut.list_tests() == []
     r = run_command(dut, CommandSpec("cmd.sysinfo", "sysinfo", expect=["Free Heap"], reject=["unknown command"]))
     assert r.status == "PASS", r.msg
+
+
+# ---- profiler ----------------------------------------------------------------------
+FIRMWARE_PROF = [   # exact format of Components/Profiler/SoarProfiler.cpp
+    "PROF begin tasks=3 window_ms=500",
+    "PROF task=IDLE state=ready prio=0 cpu=90.0 stack_free=1200",
+    "PROF task=Tmr_Svc state=blocked prio=2 cpu=0.1 stack_free=880",
+    "PROF task=CANTask state=blocked prio=3 cpu=5.0 stack_free=120",
+    "PROF summary idle=90.0 heap_free=19296 heap_min=18640 min_stack_free=120 min_stack_task=CANTask",
+    "PROF end",
+]
+
+
+def test_profiler_parse():
+    from soartest import profiler
+    r = profiler.parse(["noise", *FIRMWARE_PROF])
+    assert r["ok"] and r["window_ms"] == 500
+    assert [t["task"] for t in r["tasks"]] == ["IDLE", "CANTask", "Tmr_Svc"]          # busiest first
+    assert r["tasks"][1] == {"task": "CANTask", "state": "blocked", "prio": 3, "cpu": 5.0, "stack_free": 120}
+    assert r["summary"]["heap_min"] == 18640 and r["summary"]["min_stack_task"] == "CANTask"
+    assert not profiler.parse(FIRMWARE_PROF[:-1])["ok"]                                # no PROF end
+    assert profiler.parse(["PROF error more than 32 tasks"])["error"] == "more than 32 tasks"
+
+
+def test_profiler_pack_checks(tmp_path, monkeypatch):
+    """The pack's limits catch a task that is about to overflow its stack."""
+    from soartest.commands import parse, run as run_command
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "soartest.yaml").write_text("commands:\n  use: [profiler]\n")
+    cfg = config.load(cli={"target.port": "sim"})
+    spec = {c.name: c for c in parse(cfg["commands"])}["cmd.system.profile"]
+    dut = Dut(open_transport("sim", 0, cfg))
+    try:
+        r = run_command(dut, spec)
+        assert r.status == "PASS" and r.values["min_stack_free"] == 212 and r.values["idle"] == 88.6, r.msg
+    finally:
+        dut.t.close()
+    # board whose CANTask has only 120 B of stack left
+    dut = Dut(open_transport("sim", 0, {"commands": {"x": {"send": "prof", "sim": FIRMWARE_PROF}}}))
+    try:
+        r = run_command(dut, spec)
+        assert r.status == "FAIL" and "min_stack_free" in r.msg, r.msg
+    finally:
+        dut.t.close()

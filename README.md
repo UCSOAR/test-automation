@@ -192,8 +192,9 @@ every measured value.
 
 ## Web dashboard (`sts dash`)
 
-**Quick start:** run `./sts` (or `./soar-test/sts` from the board repo) with no arguments. The
-dashboard opens; pick the board's COM port at the top (it's remembered), then press
+**Quick start:** run `./sts` (or `./soar-test/sts` from the board repo) with no arguments. If
+the dashboard sources changed since the last build it runs `npm install` / `npm run build`
+first (needs Node.js; `--no-build` skips it). The dashboard opens; pick the board's COM port at the top (it's remembered), then press
 **▶ Run all tests**. The small menu next to it chooses whether "all" also includes
 destructive (erase flash, reset), manual (valves, CAN, rocket state) and slow tests.
 
@@ -410,6 +411,30 @@ simulated too, so all of this runs without hardware (and in CI).
 
 > **Firmware note:** `MEV.cpp` prints `closed` in `OpenMEV()` and `opened` in
 > `CloseMEV()`. The labels are swapped. The simulator copies that on purpose.
+
+## Profiler (`prof`)
+
+`Components/Profiler/SoarProfiler.{hpp,cpp}` (in DAQ and FCB) adds the debug command
+`prof`. It measures every FreeRTOS task for 500 ms and prints:
+
+```
+PROF begin tasks=12 window_ms=500
+PROF task=PollingTask state=blocked prio=3 cpu=6.1 stack_free=980
+...
+PROF summary idle=88.6 heap_free=19296 heap_min=18640 min_stack_free=212 min_stack_task=CANTask
+PROF end
+```
+
+`cpu` is the share of CPU time in the window; `stack_free` is the least stack the task has
+ever had left (bytes). CPU time comes from the Cortex-M7 cycle counter (DWT), so no timer
+or pin is used. It needs four lines in `Core/Inc/FreeRTOSConfig.h` under
+`USER CODE BEGIN Defines` (kept when CubeMX regenerates): `configUSE_TRACE_FACILITY 1`,
+`configGENERATE_RUN_TIME_STATS 1` and the two DWT macros (see that file).
+
+The dashboard's **Profiler** section shows it as a table (Profile, or every 3 s). The
+`profiler` pack makes it a test (`cmd.system.profile`) that fails if any task has under
+128 B of stack left, the heap ever dropped under 1 KB, or idle time is under 5 %
+(change with `with: {min_stack: ..., min_heap: ..., min_idle: ...}`).
 
 ## Board commands from driver packs (`use:`)
 

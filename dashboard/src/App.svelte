@@ -4,6 +4,7 @@
   import Home from './pages/Home.svelte';
   import Plots from './pages/Plots.svelte';
   import Term from './pages/Term.svelte';
+  import Profiler from './pages/Profiler.svelte';
   import Connection from './lib/Connection.svelte';
 
 
@@ -34,6 +35,10 @@
   <section>
     <h2>Sensors</h2>
     <Plots />
+  </section>
+  <section>
+    <h2>Profiler</h2>
+    <Profiler />
   </section>
   <section>
     <h2>Terminal</h2>

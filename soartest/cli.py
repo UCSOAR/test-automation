@@ -341,6 +341,9 @@ def cmd_packs(a) -> int:
 
 def cmd_dash(a) -> int:
     from .dashboard_server import serve
+    if not getattr(a, "no_build", False):
+        from .webbuild import ensure_built
+        ensure_built()
     cfg = _load(a)
     return serve(cfg, host=a.host, port=a.http, open_browser=not a.no_browser)
 
@@ -370,6 +373,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--http", type=int, default=8765, help="dashboard port (default 8765)")
     p.add_argument("--host", default="127.0.0.1", help="bind address (0.0.0.0 = whole LAN)")
     p.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
+    p.add_argument("--no-build", action="store_true", help="don't rebuild the page even if its sources changed")
 
     p = sub.add_parser("term", help="serial terminal (like Termite) that logs to debug_log/")
     _common(p)

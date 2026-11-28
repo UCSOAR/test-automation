@@ -12,6 +12,7 @@ One process owns the serial port. The browser talks to it over:
   POST /api/config           {suites, profiles, overrides, commands, dashboard} -> saved
   POST /api/reconnect        {port?, proto_port?}  connect, and remember the ports
   GET  /api/ports            serial ports on this PC (+ sim)
+  POST /api/profile          run the board's `prof` command: CPU % and stack per task
   GET  /api/proto            protocol UART: port, catalogue (named messages + expectations), recent frames
   POST /api/proto/preview    {text} -> encoded message + bytes + what should happen (nothing sent)
   POST /api/proto/send       {text} -> one exchange: sent, observed on both UARTs, checks
@@ -438,6 +439,15 @@ def make_handler(board: Board, hub: Hub):
                     return self._json({"ok": True, "saved_to": board.save_config(b)})
                 except Exception as e:  # noqa: BLE001
                     return self._json({"error": str(e)}, 400)
+            if u.path == "/api/profile":
+                if not board.dut:
+                    return self._json({"error": "board not connected"}, 409)
+                if board.running:
+                    return self._json({"error": "tests are running"}, 409)
+                from . import profiler
+                with board.lock:
+                    res = profiler.run(board.dut)
+                return self._json(res)
             if u.path.startswith("/api/proto/"):
                 return self._proto(u.path.rsplit("/", 1)[1], b)
             if u.path == "/api/reconnect":
