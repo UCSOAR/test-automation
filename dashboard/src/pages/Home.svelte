@@ -43,7 +43,7 @@
   </div>
 
   {#if !app.st?.connected}
-    <p class="muted">No board connected. Choose a port at the top right (or "sim") and press Connect.</p>
+    <p class="muted">Pick a port at the top right and press Connect.</p>
   {:else if !groups.length}
     <p class="muted">This board reported no tests.</p>
   {:else}

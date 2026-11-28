@@ -47,8 +47,7 @@
 
 <style>
   .page { display: grid; gap: 6px; }
-  .term { background: var(--panel); border: 1px solid var(--line); padding: 6px 8px; height: calc(100vh - 170px);
-    min-height: 300px; overflow: auto; font: 12.5px/1.4 var(--mono); }
+  .term { background: var(--panel); border: 1px solid var(--line); padding: 6px 8px; height: 340px; overflow: auto; font: 12.5px/1.4 var(--mono); }
   .ln { display: grid; grid-template-columns: 96px 1fr; white-space: pre-wrap; word-break: break-word; }
   .t { color: var(--muted); }
   .tx { color: var(--accent); }
