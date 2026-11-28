@@ -82,7 +82,7 @@
       {/if}
     {/each}
     {#if !view.pts.length}
-      <text x={w / 2} y={height / 2} text-anchor="middle" class="axis">waiting for readings…</text>
+      <text x={w / 2} y={height / 2} text-anchor="middle" class="axis">no readings</text>
     {/if}
   </svg>
 </div>

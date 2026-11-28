@@ -98,7 +98,7 @@
     return Object.values(out);
   });
 
-  const MARK = { pass: '✓', fail: '✗', manual: '?', unchecked: '–' };
+  const MARK = { pass: 'ok', fail: 'FAIL', manual: 'check', unchecked: '-' };
   const ex = ['PBB_OPEN_MEV', 'PBB_CLOSE_MEV', 'PBB_CLOSE_MEV corrupt=crc', 'PBB_OPEN_MEV source=NODE_RCU',
     'RSC_GOTO_TEST', 'ControlMessage {"ping": {"ping_ack_id": 1}}', 'SYS_RESET'];
 </script>
@@ -108,9 +108,9 @@
     <h2>Protobuf terminal</h2>
     {#if info?.connected}
       <span class="pill ok">protocol UART {info.port}</span>
-      <span class="muted mono">{info.as} → {info.to} · {info.baud} baud</span>
+      <span class="muted mono">{info.as} to {info.to}, {info.baud} baud</span>
     {:else}
-      <span class="pill bad">not open</span><span class="muted">{info?.error || '…'}</span>
+      <span class="pill bad">not open</span><span class="muted">{info?.error || ''}</span>
     {/if}
     <span class="grow"></span>
     <select bind:value={portInput} onfocus={scan} aria-label="Protocol UART port">
@@ -129,7 +129,7 @@
       <div class="row">
         <input class="grow mono" list="enumvals" bind:value={text} onkeydown={keys} aria-label="Message"
                placeholder="PBB_OPEN_MEV · open_mev · CommandMessage pbb_command=PBB_CLOSE_MEV" disabled={!info?.connected} />
-        <button class="primary" onclick={() => send()} disabled={!info?.connected || !full || busy || !!previewErr}>{busy ? 'Waiting…' : 'Send'}</button>
+        <button class="primary" onclick={() => send()} disabled={!info?.connected || !full || busy || !!previewErr}>{busy ? 'Waiting' : 'Send'}</button>
       </div>
       <datalist id="enumvals">
         {#each info?.catalogue || [] as m}<option value={m.name}></option>{/each}
@@ -163,7 +163,7 @@
               <span class="b id" title="message id">{s.parts.id.toString(16).padStart(2, '0')}</span>
               <span class="b pl" title="protobuf payload">{s.parts.payload || '(empty)'}</span>
               <span class="b crc" title="CRC16-XMODEM, little endian">{s.parts.crc.slice(2)} {s.parts.crc.slice(0, 2)}</span>
-              <span class="muted">→ COBS →</span>
+              <span class="muted">then COBS</span>
             </div>
             <div class="legend small muted"><span class="b id">id</span> <span class="b pl">protobuf</span> <span class="b crc">crc16</span>{#if s.corrupt} <span class="pill bad">corrupt={s.corrupt}</span>{/if}</div>
           {/if}
@@ -179,14 +179,14 @@
           </ul>
         </div>
         <div class="row small">
-          <input placeholder="save as… e.g. valves.vent_test" bind:value={saveName} aria-label="Name" />
+          <input placeholder="name, e.g. valves.vent_test" bind:value={saveName} aria-label="Name" />
           <button onclick={saveNamed} disabled={!saveName.trim()}>Save as named message (+ test)</button>
         </div>
       {:else}
         <p class="muted">Type an enum value (<code>PBB_OPEN_MEV</code>), a named message, or <code>Message field=value</code>. The encoding and the expected reaction show here before you send.</p>
       {/if}
 
-      <h3>Named messages <span class="muted small">soartest.yaml → proto.messages · also tests proto.*</span></h3>
+      <h3>Named messages <span class="muted small">from soartest.yaml proto.messages, also run as tests proto.*</span></h3>
       <div class="cat">
         {#each info?.catalogue || [] as m}
           <div class="item">
@@ -200,7 +200,7 @@
             {#if m.error}<div class="bad small">{m.error}</div>
             {:else}
               <div class="mono small">{m.send}{m.corrupt ? ` corrupt=${m.corrupt}` : ''}</div>
-              <div class="muted small">→ {m.expect.effect}</div>
+              <div class="muted small">{m.expect.effect}</div>
             {/if}
           </div>
         {:else}
@@ -269,7 +269,7 @@
   .compose, .results { display: grid; gap: 10px; align-content: start; }
   .small { font-size: 12.5px; }
   .chip { padding: 2px 8px; font-size: 12px; }
-  .box { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; background: var(--panel-2); }
+  .box { border: 1px solid var(--line); border-radius: 2px; padding: 8px 10px; display: grid; gap: 4px; background: var(--panel-2); }
   .lbl { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
   .tree { margin: 0; font: 12px/1.4 var(--mono); max-height: 180px; overflow: auto; }
   .bytes { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
@@ -280,8 +280,8 @@
   .wire { word-break: break-all; font-size: 12.5px; }
   .exp { margin: 0; padding-left: 18px; }
   .cat { display: grid; gap: 6px; max-height: 420px; overflow: auto; }
-  .item { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: grid; gap: 2px; }
-  .ex { border: 1px solid var(--line); border-left-width: 4px; border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; }
+  .item { border: 1px solid var(--line); border-radius: 2px; padding: 6px 8px; display: grid; gap: 2px; }
+  .ex { border: 1px solid var(--line); border-left-width: 4px; border-radius: 2px; padding: 8px 10px; display: grid; gap: 6px; }
   .ex.PASS { border-left-color: var(--ok); }
   .ex.FAIL { border-left-color: var(--bad); }
   .ex.SKIP { border-left-color: var(--skip); }
@@ -291,7 +291,7 @@
   .checks .pass .m { color: var(--ok); }
   .checks .fail .m, .checks .fail { color: var(--bad); }
   .obs { color: var(--muted); }
-  .term { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  .term { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 8px 10px;
     max-height: 320px; overflow: auto; font: 12.5px/1.45 var(--mono); margin-top: 8px; }
   .ln { display: grid; grid-template-columns: 96px 14px 210px 1fr; gap: 6px; }
   .ln.tx { color: var(--accent); }

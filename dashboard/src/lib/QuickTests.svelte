@@ -40,7 +40,7 @@
             class:primary={last === g.id && !app.run.active}>
       {g.label}
       {#if s}
-        {#if s.run}<span class="pill RUNNING">…</span>
+        {#if s.run}<span class="pill RUNNING">running</span>
         {:else if s.fail}<span class="pill FAIL">{s.fail} fail</span>
         {:else if s.pass}<span class="pill PASS">{s.pass} ok</span>
         {:else}<span class="pill SKIP">skip</span>{/if}

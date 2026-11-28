@@ -25,15 +25,15 @@
     busy = true;
     try {
       await api.reconnect(port || undefined, protoPort || 'none');
-      notify(`Connecting to ${port || 'auto'}…`);
+      notify(`Connecting to ${port || 'auto'}`);
     } catch (e) { notify(e.message); }
     setTimeout(() => (busy = false), 1500);
   }
-  const label = (p) => `${p.device}${p.description ? ' – ' + p.description.slice(0, 32) : ''}${p.st ? ' ★' : ''}`;
+  const label = (p) => `${p.device}${p.description ? ' – ' + p.description.slice(0, 32) : ''}${p.st ? ' (ST-Link)' : ''}`;
 </script>
 
 <div class="row conn">
-  <label class="row" title="debug UART of the board (★ = ST-Link / STM32 USB)">board
+  <label class="row" title="debug UART of the board">board
     <select bind:value={port} onfocus={scan} onchange={() => (touched = true)} aria-label="Board port">
       <option value="auto">auto (first ST-Link)</option>
       {#each ports as p}<option value={p.device}>{label(p)}</option>{/each}

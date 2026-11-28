@@ -35,25 +35,20 @@
 </script>
 
 <header>
-  <div class="brand">
-    <svg width="22" height="22" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1l3 9H5z" fill="var(--accent)"/><rect x="6" y="10" width="4" height="5" fill="var(--muted)"/></svg>
-    <strong>SOAR Bench</strong>
-  </div>
-
-  <div class="status row">
+  <b class="brand">soar-test</b>
+  <div class="status">
     {#if app.st?.connected}
       <span class="pill ok">connected</span>
-      <span class="mono">{app.st.board.board} · fw {app.st.board.fw} · {app.st.port}</span>
+      <span class="mono">{app.st.board.board}, fw {app.st.board.fw}, {app.st.port}</span>
     {:else if app.st}
-      <span class="pill bad">no board</span>
+      <span class="pill bad">not connected</span>
       <span class="muted err" title={app.st.error}>{app.st.error}</span>
     {:else}
-      <span class="pill bad">backend offline</span>
-      <span class="muted">start it with <code>./soar-test/sts</code></span>
+      <span class="pill bad">backend not running</span>
+      <span class="muted">start it with <code>./sts</code></span>
     {/if}
-    <span class="pill {app.live ? 'ok' : 'idle'}" title="live event stream">{app.live ? 'live' : 'reconnecting'}</span>
+    {#if !app.live}<span class="pill warn">reconnecting</span>{/if}
   </div>
-
   <Connection />
 </header>
 
@@ -62,8 +57,8 @@
     <button class:active={tab === t.id} onclick={() => (tab = t.id)}>
       {t.label}
       {#if t.id === 'home'}
-        {#if app.run.active}<span class="pill RUNNING">{app.run.done}/{app.run.total}</span>
-        {:else if failing}<span class="pill FAIL">{failing}</span>{/if}
+        {#if app.run.active}<span class="pill RUNNING">({app.run.done}/{app.run.total})</span>
+        {:else if failing}<span class="pill FAIL">({failing} failed)</span>{/if}
       {/if}
     </button>
   {/each}
@@ -87,21 +82,22 @@
 
 <style>
   header {
-    display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center;
-    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+    display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+    padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line);
   }
-  .brand { display: flex; gap: 8px; align-items: center; font-size: 16px; letter-spacing: .02em; }
-  .status { flex: 1; min-width: 0; }
+  .brand { font-family: var(--mono); font-size: 14px; }
+  .status { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; }
   .err { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   nav {
-    display: flex; gap: 4px; padding: 8px 16px; overflow-x: auto; border-bottom: 1px solid var(--line);
-    background: var(--panel-2); position: sticky; top: 0; z-index: 5;
+    display: flex; gap: 0; padding: 0 12px; overflow-x: auto; border-bottom: 1px solid var(--line);
+    background: var(--bg); position: sticky; top: 0; z-index: 5;
   }
-  nav button { border-color: transparent; background: transparent; white-space: nowrap; display: flex; gap: 6px; align-items: center; }
-  nav button.active { background: var(--panel); border-color: var(--line); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
-  main { padding: 16px; max-width: 1400px; margin: 0 auto; }
+  nav button { border: 1px solid transparent; border-bottom: 0; border-radius: 0; background: transparent;
+    white-space: nowrap; display: flex; gap: 6px; align-items: center; padding: 6px 14px; margin-bottom: -1px; }
+  nav button.active { background: var(--panel); border-color: var(--line); border-bottom: 1px solid var(--panel); }
+  main { padding: 12px; max-width: 1400px; margin: 0 auto; }
   .toast {
-    position: fixed; bottom: 16px; right: 16px; background: var(--ink); color: var(--bg);
-    padding: 10px 14px; border-radius: 8px; max-width: 420px; z-index: 20;
+    position: fixed; bottom: 12px; right: 12px; background: var(--ink); color: var(--bg);
+    padding: 6px 10px; max-width: 420px; z-index: 20; font-size: 12px;
   }
 </style>

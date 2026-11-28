@@ -119,7 +119,7 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan="4" class="muted">No readings yet. Press “Start live”.</td></tr>
+            <tr><td colspan="4" class="muted">No readings yet. Press Start live.</td></tr>
           {/each}
         </tbody>
       </table>

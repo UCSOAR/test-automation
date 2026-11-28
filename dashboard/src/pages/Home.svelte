@@ -1,5 +1,5 @@
 <script>
-  // Start page: one button, then results grouped so a failure is easy to find.
+  // Start page: run everything, then one table of results grouped by area.
   import { app } from '../lib/store.svelte.js';
   import RunAll from '../lib/RunAll.svelte';
 
@@ -9,12 +9,6 @@
     const p = c.name.split('.');
     return (p[0] === 'cmd' || p[0] === 'proto') && p.length > 2 ? `${p[0]}.${p[1]}` : p[0];
   };
-  const NAMES = { cmd: 'Board commands', proto: 'Protobuf', sensor: 'Sensors (on-board)', flash: 'Flash',
-    uart: 'UART', can: 'CAN', sys: 'System', gps: 'GPS', radio: 'Radio' };
-  const title = (g) => {
-    const [a, b] = g.split('.');
-    return b ? `${NAMES[a] || a} › ${b.replace(/_/g, ' ')}` : (NAMES[a] || a);
-  };
 
   const groups = $derived.by(() => {
     const out = {};
@@ -22,78 +16,81 @@
       const g = groupOf(c);
       const r = app.results[c.name];
       const st = r?.status === 'ERROR' || r?.status === 'TIMEOUT' ? 'FAIL' : r?.status;
-      (out[g] ||= { name: g, cases: [], PASS: 0, FAIL: 0, SKIP: 0, RUNNING: 0, todo: 0 });
+      out[g] ||= { name: g, cases: [], PASS: 0, FAIL: 0, SKIP: 0, RUNNING: 0 };
       out[g].cases.push({ c, r });
-      if (st && out[g][st] !== undefined) out[g][st]++; else out[g].todo++;
+      if (st in out[g]) out[g][st]++;
     }
-    return Object.values(out).sort((a, b) => (b.FAIL - a.FAIL) || a.name.localeCompare(b.name));
+    return Object.values(out).sort((a, b) => a.name.localeCompare(b.name));
   });
   const total = $derived(groups.reduce((t, g) => ({ PASS: t.PASS + g.PASS, FAIL: t.FAIL + g.FAIL, SKIP: t.SKIP + g.SKIP }),
     { PASS: 0, FAIL: 0, SKIP: 0 }));
-  const groupState = (g) => g.RUNNING ? 'RUNNING' : g.FAIL ? 'FAIL' : g.PASS ? 'PASS' : g.SKIP ? 'SKIP' : 'idle';
+  const shortName = (c, g) => c.name.split('.').slice(g.split('.').length).join('.') || c.name;
+  const details = (r, c) => r?.msg || (r?.values ? Object.entries(r.values)
+    .filter(([k]) => k !== 'reply' && k !== 'lines').map(([k, v]) => `${k}=${v}`).join('  ') : '');
 </script>
 
 <div class="page">
-  <section class="panel hero">
-    {#if !app.st?.connected}
-      <p class="muted">Pick the board's COM port at the top right and press Connect (or choose <b>sim</b> to try it without hardware).</p>
-    {/if}
-    <RunAll big />
+  <div class="bar">
+    <RunAll />
+    <span class="grow"></span>
     {#if total.PASS + total.FAIL + total.SKIP}
-      <div class="row totals">
-        <span class="pill PASS">{total.PASS} passed</span>
-        <span class="pill {total.FAIL ? 'FAIL' : 'idle'}">{total.FAIL} failed</span>
+      <span class="num">
+        <span class="pill PASS">{total.PASS} passed</span>,
+        <span class="pill {total.FAIL ? 'FAIL' : 'idle'}">{total.FAIL} failed</span>,
         <span class="pill SKIP">{total.SKIP} skipped</span>
-      </div>
+      </span>
     {/if}
-  </section>
+  </div>
 
-  {#each groups as g (g.name)}
-    <section class="panel grp">
-      <button class="ghead" onclick={() => (open[g.name] = !open[g.name])} aria-expanded={!!open[g.name]}>
-        <span class="chev">{open[g.name] ? '▾' : '▸'}</span>
-        <b>{title(g.name)}</b>
-        <span class="muted">{g.cases.length} test{g.cases.length === 1 ? '' : 's'}</span>
-        <span class="grow"></span>
-        {#if g.FAIL}<span class="pill FAIL">{g.FAIL} failed</span>{/if}
-        {#if g.PASS}<span class="pill PASS">{g.PASS} ok</span>{/if}
-        {#if g.SKIP}<span class="pill SKIP">{g.SKIP} skipped</span>{/if}
-        {#if !g.FAIL && !g.PASS && !g.SKIP}<span class="pill {groupState(g)}">{g.RUNNING ? 'running' : 'not run'}</span>{/if}
-      </button>
-      {#if open[g.name] || g.FAIL}
-        <table>
-          <tbody>
+  {#if !app.st?.connected}
+    <p class="muted">No board connected. Choose a port at the top right (or "sim") and press Connect.</p>
+  {:else if !groups.length}
+    <p class="muted">This board reported no tests.</p>
+  {:else}
+    <table class="results">
+      <thead><tr><th>Test</th><th class="st">Result</th><th class="ms">ms</th><th>Details</th></tr></thead>
+      <tbody>
+        {#each groups as g (g.name)}
+          {@const show = open[g.name] ?? g.FAIL > 0}
+          <tr class="ghead" onclick={() => (open[g.name] = !show)}>
+            <td colspan="2"><span class="tog">{show ? '-' : '+'}</span> <b>{g.name}</b> <span class="muted">({g.cases.length})</span></td>
+            <td colspan="2" class="sum">
+              {#if g.RUNNING}<span class="pill RUNNING">running</span>{/if}
+              {#if g.FAIL}<span class="pill FAIL">{g.FAIL} failed</span>{/if}
+              {#if g.PASS}<span class="pill PASS">{g.PASS} passed</span>{/if}
+              {#if g.SKIP}<span class="pill SKIP">{g.SKIP} skipped</span>{/if}
+            </td>
+          </tr>
+          {#if show}
             {#each g.cases as { c, r } (c.name)}
               <tr>
-                <td class="mono">{c.name.split('.').slice(g.name.split('.').length).join('.') || c.name}</td>
-                <td><span class="pill {r?.status || (c.gated ? 'gate' : 'idle')}">{r?.status || (c.gated ? 'gated' : '—')}</span></td>
-                <td class="num">{r?.ms ?? ''}</td>
-                <td class="small">
-                  {#if r?.msg}<pre>{r.msg}</pre>
-                  {:else if r?.values}<span class="mono">{Object.entries(r.values).filter(([k]) => k !== 'reply' && k !== 'lines').map(([k, v]) => `${k}=${v}`).join('  ')}</span>
-                  {:else}<span class="muted">{c.help}</span>{/if}
-                </td>
+                <td class="mono name">{shortName(c, g.name)}</td>
+                <td class="st"><span class="pill {r?.status || (c.gated ? 'gate' : 'idle')}">{r?.status || (c.gated ? 'gated' : '')}</span></td>
+                <td class="num ms">{r?.ms ?? ''}</td>
+                <td class="det" class:err={r?.status === 'FAIL' || r?.status === 'ERROR'}>{details(r, c) || c.help}</td>
               </tr>
             {/each}
-          </tbody>
-        </table>
-      {/if}
-    </section>
-  {:else}
-    {#if app.st?.connected}<section class="panel muted">No tests found for this board.</section>{/if}
-  {/each}
+          {/if}
+        {/each}
+      </tbody>
+    </table>
+  {/if}
 </div>
 
 <style>
-  .page { display: grid; gap: 10px; max-width: 1000px; margin: 0 auto; }
-  .hero { display: grid; gap: 12px; justify-items: center; padding: 26px 14px; text-align: center; }
-  .totals { justify-content: center; }
-  .grp { padding: 0; }
-  .ghead { display: flex; gap: 10px; align-items: center; width: 100%; background: transparent; border: 0;
-    padding: 12px 14px; text-align: left; cursor: pointer; }
-  .chev { width: 12px; color: var(--muted); }
-  table { margin: 0 0 6px; }
-  td:first-child { padding-left: 36px; width: 34%; }
-  .small { font-size: 12.5px; }
-  pre { margin: 0; white-space: pre-wrap; font: 12px var(--mono); color: var(--bad); }
+  .page { display: grid; gap: 8px; }
+  .bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 8px 10px;
+    background: var(--panel); border: 1px solid var(--line); }
+  .results { background: var(--panel); border: 1px solid var(--line); }
+  .ghead { background: var(--panel-2); cursor: pointer; user-select: none; }
+  .ghead:hover { background: var(--accent-soft); }
+  .tog { display: inline-block; width: 10px; font-family: var(--mono); color: var(--muted); }
+  .sum { text-align: right; }
+  .sum .pill { margin-left: 10px; }
+  .name { padding-left: 26px; }
+  .st { width: 80px; }
+  .ms { width: 60px; text-align: right; }
+  .det { font: 12px var(--mono); color: var(--muted); white-space: pre-wrap; word-break: break-word; }
+  .det.err { color: var(--bad); }
+  p { margin: 6px 2px; }
 </style>

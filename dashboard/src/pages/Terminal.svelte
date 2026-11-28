@@ -92,7 +92,7 @@
 <style>
   .page { display: grid; gap: 12px; }
   .term {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 10px 12px;
     height: min(62vh, 640px); overflow: auto; font: 12.5px/1.45 var(--mono);
   }
   .ln { display: grid; grid-template-columns: 96px 16px 1fr; gap: 6px; white-space: pre-wrap; word-break: break-word; }

@@ -25,9 +25,9 @@
 <div class="panel bar">
   <div class="row">
     {#if poll.enabled}
-      <button class="primary" onclick={() => setPoll({ enabled: false })}>■ Stop live</button>
+      <button class="primary" onclick={() => setPoll({ enabled: false })}>Stop live</button>
     {:else}
-      <button class="primary" onclick={() => setPoll({ enabled: true })} disabled={!app.st?.connected}>▶ Start live</button>
+      <button class="primary" onclick={() => setPoll({ enabled: true })} disabled={!app.st?.connected}>Start live</button>
     {/if}
     <label class="row" for="rate">rate
       <input id="rate" type="number" min="0.2" max="50" step="0.5" bind:value={rate}
@@ -47,7 +47,7 @@
       </label>
     {/each}
     {#if app.st?.csv_file}
-      <span class="muted mono csv" title={app.st.csv_file}>→ {app.st.csv_file.split(/[\\/]/).slice(-2).join('/')}</span>
+      <span class="muted mono csv" title={app.st.csv_file}>saving to {app.st.csv_file.split(/[\\/]/).slice(-2).join('/')}</span>
     {/if}
   </div>
 </div>
@@ -55,7 +55,7 @@
 <style>
   .bar { display: grid; gap: 10px; }
   .devs { gap: 6px; }
-  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .chip { border: 1px solid var(--line); border-radius: 2px; padding: 2px 10px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
   .chip.on { border-color: var(--accent); background: var(--accent-soft); }
   .csv { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; }
 </style>

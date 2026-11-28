@@ -109,8 +109,6 @@
 </script>
 
 <div class="page">
-  <p class="muted intro">Advanced: run single tests, change inputs and limits, edit profiles and board commands.
-    For everyday use, the <b>Run tests</b> tab is all you need.</p>
   <!-- ======================= run bar ======================= -->
   <section class="panel runbar">
     <div class="row">
@@ -123,18 +121,18 @@
       {#each ['destructive', 'slow', 'manual'] as g}
         <label class="row gate"><input type="checkbox" bind:checked={gates[g]} />{g}</label>
       {/each}
-      <input class="grow" placeholder="filter: imu, sensor.read, cmd.system, *.whoami…" bind:value={filter} aria-label="Filter tests" />
+      <input class="grow" placeholder="filter: imu, sensor.read, cmd.system, *.whoami" bind:value={filter} aria-label="Filter tests" />
       {#if app.run.active}
-        <button class="danger" onclick={() => api.stop()}>■ Stop</button>
+        <button class="danger" onclick={() => api.stop()}>Stop</button>
       {:else}
         <button onclick={runSelected} disabled={!nSel || !app.st?.connected}>Run selected ({nSel})</button>
-        <button class="primary" onclick={runShown} disabled={!app.st?.connected}>▶ Run {filter.trim() ? 'shown' : 'all selected by profile'}</button>
+        <button class="primary" onclick={runShown} disabled={!app.st?.connected}>Run {filter.trim() ? 'shown' : 'all selected by profile'}</button>
       {/if}
     </div>
     {#if app.run.active || app.run.counts}
       <div class="progress" aria-label="Run progress"><div style:width={(app.run.active ? pct : 100) + '%'}></div></div>
       <div class="muted">
-        {#if app.run.active}Running {app.run.done}/{app.run.total}…
+        {#if app.run.active}Running {app.run.done}/{app.run.total}
         {:else}Last run: <b class="ok">{app.run.counts.PASS} passed</b> · <b class="bad">{app.run.counts.FAIL} failed</b> · {app.run.counts.SKIP} skipped{/if}
       </div>
     {/if}
@@ -173,7 +171,7 @@
             {#if open === c.name}
               <tr class="editor"><td></td><td colspan="5">
                 {#if c.kind === 'command'}
-                  <p class="muted">Board commands are edited in “Board commands” below.</p>
+                  <p class="muted">Board commands are edited in Board commands below.</p>
                   {#if r?.values?.reply}<pre class="reply">{r.values.reply}</pre>{/if}
                 {:else}
                   <div class="edit-grid">
@@ -283,7 +281,7 @@
   .small { font-size: 12px; }
   .res { max-width: 420px; }
   pre { margin: 0; white-space: pre-wrap; }
-  .reply { background: var(--panel-2); padding: 8px; border-radius: 6px; font-family: var(--mono); font-size: 12px; }
+  .reply { background: var(--panel-2); padding: 8px; border-radius: 2px; font-family: var(--mono); font-size: 12px; }
   tr.open td { background: var(--panel-2); }
   tr.editor td { background: var(--panel-2); }
   .edit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin-bottom: 8px; }

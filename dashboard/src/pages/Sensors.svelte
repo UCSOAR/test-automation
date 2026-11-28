@@ -18,7 +18,6 @@
       <option value="">All sensors ({list.length})</option>
       {#each list as d}<option value={d.name}>{d.name}{d.part ? ` – ${d.part}` : ''}</option>{/each}
     </select>
-    <span class="muted">Start live readings below; limits and alarms are on each sensor's page.</span>
   </section>
   {#if pick}
     {#key pick}<SensorPage dev={pick} />{/key}
