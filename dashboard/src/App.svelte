@@ -2,16 +2,14 @@
   import { onMount } from 'svelte';
   import { app, connectEvents, refresh, loadHistory, sensors } from './lib/store.svelte.js';
   import Home from './pages/Home.svelte';
-  import Sensors from './pages/Sensors.svelte';
-  import Comms from './pages/Comms.svelte';
-  import Tests from './pages/Tests.svelte';
+  import Plots from './pages/Plots.svelte';
+  import Term from './pages/Term.svelte';
   import Connection from './lib/Connection.svelte';
 
   const TABS = [
-    { id: 'home', label: 'Run tests' },
+    { id: 'home', label: 'Tests' },
     { id: 'sensors', label: 'Sensors' },
-    { id: 'comms', label: 'Communication' },
-    { id: 'settings', label: 'Test settings' }
+    { id: 'terminal', label: 'Terminal' }
   ];
 
   function loadTab() {
@@ -66,11 +64,9 @@
 
 <main>
   {#if tab === 'sensors'}
-    <Sensors />
-  {:else if tab === 'comms'}
-    <Comms />
-  {:else if tab === 'settings'}
-    <Tests />
+    <Plots />
+  {:else if tab === 'terminal'}
+    <Term />
   {:else}
     <Home />
   {/if}

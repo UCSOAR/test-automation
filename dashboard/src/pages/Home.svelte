@@ -67,7 +67,7 @@
                 <td class="mono name">{shortName(c, g.name)}</td>
                 <td class="st"><span class="pill {r?.status || (c.gated ? 'gate' : 'idle')}">{r?.status || (c.gated ? 'gated' : '')}</span></td>
                 <td class="num ms">{r?.ms ?? ''}</td>
-                <td class="det" class:err={r?.status === 'FAIL' || r?.status === 'ERROR'}>{details(r, c) || c.help}</td>
+                <td class="det" class:err={r?.status === 'FAIL' || r?.status === 'ERROR'}>{details(r, c)}</td>
               </tr>
             {/each}
           {/if}
