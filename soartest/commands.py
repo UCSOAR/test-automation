@@ -163,6 +163,8 @@ def run(dut, c: CommandSpec, boot_wait_s: float = 3.0) -> RunResult:
     deadline = t0 + c.timeout_ms / 1000
     lines: list[str] = []
     quiet_until = None
+    unknown = re.compile(r"unknown command:\s*" + re.escape(c.send) + r"\s*$", re.I)
+    rejected = False
     while True:
         now = time.monotonic()
         stop = min(deadline, quiet_until) if quiet_until else deadline
@@ -174,6 +176,9 @@ def run(dut, c: CommandSpec, boot_wait_s: float = 3.0) -> RunResult:
         if line.startswith("@"):
             continue                       # machine-protocol chatter, not a reply
         lines.append(line)
+        if unknown.search(line) and not any(p.search(line) for p in pats):
+            rejected = True                 # the board doesn't have this command: no point waiting
+            break
         text = "\n".join(lines)
         want = pats + list(vpats.values())
         if want and all(p.search(text) for p in want) and not quiet_until:
@@ -182,6 +187,11 @@ def run(dut, c: CommandSpec, boot_wait_s: float = 3.0) -> RunResult:
     if c.then:
         dut.t.write_line(c.then)
     text = "\n".join(lines)
+
+    if rejected:
+        values = {"lines": len(lines), "reply": text[:400]}
+        return RunResult(c.name, "FAIL", ms, f"the board doesn't know '{c.send}' - the firmware on it is "
+                         f"older than the source (rebuild and flash)", values, [], {"send": c.send})
 
     problems = [f"no reply matching /{p.pattern}/" for p in pats if not p.search(text)]
     problems += [f"reply contains /{r.pattern}/" for r in rejs if r.search(text)]

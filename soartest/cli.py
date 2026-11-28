@@ -341,6 +341,27 @@ def cmd_packs(a) -> int:
     return 0
 
 
+def _firmware_hint(cfg: dict) -> None:
+    """Warn when the board's firmware sources are newer than the last build: tests are
+    made from the source, so the board must run a build of it."""
+    root = Path(cfg["_root"])
+    elfs = list((root / "Debug").glob("*.elf")) if (root / "Debug").is_dir() else []
+    if not elfs:
+        return
+    built = max(e.stat().st_mtime for e in elfs)
+    newest, newest_file = 0.0, None
+    for d in ("Components", "Core", "SoarOS"):
+        base = root / d
+        if not base.is_dir():
+            continue
+        for f in base.rglob("*"):
+            if f.suffix in (".c", ".cpp", ".h", ".hpp") and f.stat().st_mtime > newest:
+                newest, newest_file = f.stat().st_mtime, f
+    if newest > built + 1:
+        print(f"{C['y']}firmware source changed after the last build ({newest_file.relative_to(root)}): "
+              f"rebuild and flash, or new commands will show as unknown{C['x']}")
+
+
 def _auto_profiler(cfg: dict) -> None:
     """On every launch: make sure this board's firmware has the SoarOS profiler
     (`auto_profiler: false` in soartest.yaml turns this off). Only edits files when
@@ -385,6 +406,7 @@ def cmd_dash(a) -> int:
         ensure_built()
     cfg = _load(a)
     _auto_profiler(cfg)
+    _firmware_hint(cfg)
     return serve(cfg, host=a.host, port=a.http, open_browser=not a.no_browser)
 
 
