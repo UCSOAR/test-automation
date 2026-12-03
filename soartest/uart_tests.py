@@ -19,8 +19,11 @@ UNKNOWN = "unknown command:"
 TOKEN_CHARS = string.ascii_letters + string.digits
 
 
-def _token(n: int) -> str:
-    return "zz" + "".join(random.choice(TOKEN_CHARS) for _ in range(n - 2))   # never a real command
+def _token(n: int, prefix: str = "echo_") -> str:
+    """A made-up command the board must reject and echo back: the prefix says in the
+    terminal which test sent it, the random tail catches dropped or swapped characters.
+    n <= 13 so it fits the 16-byte debug receive buffer."""
+    return prefix + "".join(random.choice(TOKEN_CHARS) for _ in range(max(1, n - len(prefix))))
 
 
 def _roundtrip(dut, token: str, timeout_s: float = 1.0) -> tuple[bool, float, str]:
@@ -56,7 +59,7 @@ def burst(dut, cfg) -> RunResult:
     n, lost, ms = 30, 0, []
     t0 = time.monotonic()
     for _ in range(n):
-        ok, t, _ = _roundtrip(dut, _token(10))
+        ok, t, _ = _roundtrip(dut, _token(10, "burst_"))
         ms.append(t)
         lost += 0 if ok else 1
     total = time.monotonic() - t0

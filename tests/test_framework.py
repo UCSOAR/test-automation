@@ -519,7 +519,7 @@ def test_uart_echo_catches_corruption():
         port = "fake"
 
         def _write(self, s):
-            self._rx("Debug, unknown command: " + (s[:-1] + "#" if s.startswith("zz") else s))
+            self._rx("Debug, unknown command: " + (s[:-1] + "#" if s.startswith("echo_") else s))
 
     r = uart_tests.echo(Dut(Garbling()), {})
     assert r.status == "FAIL" and r.values["echoed"] == 0
