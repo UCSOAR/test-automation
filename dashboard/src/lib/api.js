@@ -1,10 +1,18 @@
 // Thin client for the `sts dash` backend (soartest/dashboard_server.py).
+export const SERVER_DOWN = 'soar-test is not running: start ./sts again (this page reconnects by itself)';
+
 async function req(method, path, body) {
-  const r = await fetch(path, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined
-  });
+  let r;
+  try {
+    r = await fetch(path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined
+    });
+  } catch {
+    // "Failed to fetch": the page is open but nothing answers on this port
+    throw new Error(SERVER_DOWN);
+  }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `${method} ${path} failed (${r.status})`);
   return data;

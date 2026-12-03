@@ -46,6 +46,9 @@
   </section>
 </main>
 
+{#if app.live === false}
+  <div class="down" role="alert">soar-test is not running: start <code>./sts</code> again. This page reconnects by itself.</div>
+{/if}
 {#if app.toast}
   <div class="toast" role="status">{app.toast}</div>
 {/if}
@@ -60,6 +63,8 @@
   .status { display: flex; gap: 6px; align-items: center; overflow: hidden; text-overflow: ellipsis; }
   main { padding: 12px; max-width: 1400px; margin: 0 auto; display: grid; gap: 22px; }
   section { display: grid; gap: 6px; }
+  .down { position: fixed; top: 0; left: 0; right: 0; z-index: 20; padding: 8px 16px;
+    background: #7a1f1f; color: #fff; text-align: center; }
   .toast {
     position: fixed; bottom: 12px; right: 12px; background: var(--ink); color: var(--bg);
     padding: 6px 10px; max-width: 420px; z-index: 20; font-size: 12px;

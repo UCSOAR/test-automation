@@ -15,7 +15,7 @@ const buf = { readings: new Map(), log: [], lines: [], frames: [], exchanges: []
 
 export const app = $state({
   st: null,            // last /api/state
-  live: false,         // event stream connected
+  live: null,          // event stream: null = not tried yet, false = lost (server down)
   tick: 0,             // bumped (throttled) when buffers change
   raw: false,          // also stream the runner's @-protocol lines
   results: {},         // case name -> {status, msg, ms, values, expect}
