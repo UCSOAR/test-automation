@@ -471,6 +471,8 @@ def make_handler(board: Board, hub: Hub):
                     if "proto_port" in b:
                         board.cfg["proto"]["port"] = b["proto_port"] or "none"
                     board.connect(b.get("port"))
+                    if str(board.cfg["target"]["port"]).startswith("sim"):
+                        return                           # trying the sim never replaces the real board's port
                     try:                                 # next start opens the same ports
                         config_mod.save_dashboard(board.cfg, {"connection": {
                             "port": board.cfg["target"]["port"], "proto_port": board.cfg["proto"].get("port")}})
@@ -560,6 +562,18 @@ def make_handler(board: Board, hub: Hub):
     return H
 
 
+class _Server(ThreadingHTTPServer):
+    """No SO_REUSEADDR: on Windows it lets two processes share one port, so a second
+    dashboard (./sim next to ./sts) would silently split the page's requests between them."""
+    allow_reuse_address = False
+
+    def server_bind(self):
+        import socket
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):            # Windows
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def serve(cfg: dict, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> int:
     hub = Hub()
     board = Board(cfg, hub)
@@ -576,7 +590,18 @@ def serve(cfg: dict, host: str = "127.0.0.1", port: int = 8765, open_browser: bo
                 except Exception:            # noqa: BLE001 - stats are best effort
                     pass
     threading.Thread(target=link_stats, daemon=True).start()
-    srv = ThreadingHTTPServer((host, port), make_handler(board, hub))
+    srv = None
+    for p in range(port, port + 10):         # ./sts and ./sim at once: the second takes the next port
+        try:
+            srv = _Server((host, p), make_handler(board, hub))
+            break
+        except OSError:
+            continue
+    if srv is None:
+        raise SystemExit(f"ports {port}-{port + 9} are all in use: close other soar-test windows")
+    if p != port:
+        print(f"port {port} is used by another soar-test window, using {p}")
+    port = p
     srv.daemon_threads = True
     url = f"http://{host}:{port}/"
     print(f"soar-test dashboard on {url}  (Ctrl+C to stop)")

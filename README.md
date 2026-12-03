@@ -215,7 +215,7 @@ overrides:
 | `sts run cmd` | Every board debug command in `commands:` |
 | `sts dash` | Web dashboard: live sensors, readings log, tests, config |
 | `sts term` | Serial terminal, logged to `debug_log/` |
-| `./sim` | The simulated board, no hardware: `./sim` (type at it), `./sim dash`, `./sim run cmd`, `./sim com COM11` |
+| `./sim` | The simulated board, no hardware: `./sim` (dashboard), `./sim term` (type at it), `./sim run cmd`, `./sim com COM11` |
 | `sts packs` | Lists the shared driver command packs |
 | `sts proto` | Protobuf terminal: wraps commands in SoarProto, shows bytes, expected vs actual |
 | `sts run proto --destructive` | Every named protobuf message in `proto.messages:` as a test |
@@ -340,8 +340,8 @@ reply), so on DAQ `baro1` prints a pressure and `flash_test` runs a fake self te
 `./sim` is the short way in (from the board repo root, or `./soar-test/sim`):
 
 ```sh
-./sim                  # type at it right here, like Termite (exit to quit)
-./sim dash             # dashboard on the simulator
+./sim                  # dashboard on the simulator (same page as ./sts)
+./sim term             # type at it right here, like Termite (exit to quit)
 ./sim run cmd          # every board command test; add --destructive --manual for all
 ./sim list             # what tests exist
 ./sim proto            # protobuf terminal

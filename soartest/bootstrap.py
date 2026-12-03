@@ -60,7 +60,7 @@ call "%~dp0soar-test\\{name}.cmd" %*
 """
 LAUNCHERS = {
     "sts": "SOAR test bench. No arguments: opens the dashboard (./sts -h for more).",
-    "sim": "Simulated board, no hardware: ./sim, ./sim dash, ./sim run cmd",
+    "sim": "Simulated board, no hardware: ./sim (dashboard), ./sim term, ./sim run cmd",
 }
 IGNORE = ["debug_log/", "test-reports/", DASH_NAME]
 

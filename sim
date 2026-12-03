@@ -2,8 +2,8 @@
 # The simulated board, no hardware needed. Uses the soartest.yaml (and commands
 # file) of the repo you run it from, so it answers like *your* board.
 #
-#   ./sim               type at it here, like Termite      (exit to quit)
-#   ./sim dash          web dashboard on the simulator
+#   ./sim               web dashboard on the simulator (like ./sts, no board needed)
+#   ./sim term          type at it here, like Termite      (exit to quit)
 #   ./sim run [...]     run tests on it, e.g. ./sim run cmd --destructive
 #   ./sim list          what tests exist
 #   ./sim proto         protobuf terminal on it
@@ -11,7 +11,8 @@
 #   ./sim com COM11     serve it on a COM port for Termite (com0com pair)
 HERE="$(cd "$(dirname "$0")" && pwd)"
 case "$1" in
-  "")             exec "$HERE/sts" sim ;;
+  ""|dash)        [ -n "$1" ] && shift; exec "$HERE/sts" dash --port sim "$@" ;;
+  term)           exec "$HERE/sts" sim ;;
   tcp)            shift; exec "$HERE/sts" sim --tcp "${1:-7000}" ;;
   com)            shift; exec "$HERE/sts" sim --com "$@" ;;
   -h|--help|help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;

@@ -1,8 +1,9 @@
 @echo off
-rem The simulated board for cmd / PowerShell:  sim  |  sim dash  |  sim run cmd  |  sim com COM11
+rem The simulated board for cmd / PowerShell:  sim (dashboard)  |  sim term  |  sim run cmd  |  sim com COM11
 setlocal
 set "HERE=%~dp0"
-if "%~1"=="" ( call "%HERE%sts.cmd" sim & exit /b %ERRORLEVEL% )
+if "%~1"=="" ( call "%HERE%sts.cmd" dash --port sim & exit /b %ERRORLEVEL% )
+if /i "%~1"=="term" ( call "%HERE%sts.cmd" sim & exit /b %ERRORLEVEL% )
 if /i "%~1"=="tcp" (
   if "%~2"=="" ( call "%HERE%sts.cmd" sim --tcp 7000 ) else ( call "%HERE%sts.cmd" sim --tcp %2 )
   exit /b %ERRORLEVEL%
