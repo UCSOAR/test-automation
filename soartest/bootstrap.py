@@ -164,3 +164,65 @@ def ensure(root: Path, say=print) -> list[str]:
     if _gitignore(root, say):
         done.append(".gitignore")
     return done
+
+
+def _same(path: Path, text: str) -> bool:
+    try:
+        return path.read_bytes().decode("utf-8", errors="replace").replace("\r\n", "\n") == text
+    except OSError:
+        return False
+
+
+def remove(root: Path, say=print) -> tuple[list[str], list[str]]:
+    """Undo ensure(). Files it wrote are deleted only while they are unchanged; edited
+    ones are kept (returned as `kept`). Logs and reports are never touched."""
+    done: list[str] = []
+    kept: list[str] = []
+    board = re.sub(r"[^a-z0-9]+", "", root.name.lower()) or "board"
+    from .autoconfig import find_debugtask
+    dt = find_debugtask(root)
+    dt_rel = dt.relative_to(root).as_posix() if dt else "Components/**/DebugTask.cpp"
+    generated = {CONFIG_NAME: CONFIG.format(board=board),
+                 "test/commands.yaml": COMMANDS.format(board=root.name, debugtask=dt_rel)}
+    for name, what in LAUNCHERS.items():
+        generated[name] = SH.format(what=what, name=name)
+        generated[f"{name}.cmd"] = CMD.format(what=what, name=name)
+    for rel, text in generated.items():
+        p = root / rel
+        if not p.exists():
+            continue
+        if _same(p, text):
+            p.unlink()
+            done.append(rel)
+        else:
+            kept.append(rel)
+    for rel in ("test/commands.auto.yaml", DASH_NAME):      # always generated
+        if (root / rel).is_file():
+            (root / rel).unlink()
+            done.append(rel)
+    test = root / "test"
+    if test.is_dir() and not any(test.iterdir()):
+        test.rmdir()
+
+    gi = root / ".gitignore"
+    if gi.is_file():
+        raw = gi.read_bytes().decode("utf-8", errors="replace")
+        nl = "\r\n" if "\r\n" in raw else "\n"
+        new = re.sub(r"(\r?\n)?\r?\n# soar-test\r?\n(?:(?:debug_log/|test-reports/|"
+                     + re.escape(DASH_NAME) + r")\r?\n)+", nl, raw)
+        if new != raw:
+            gi.write_bytes(new.encode("utf-8"))
+            done.append(".gitignore")
+
+    cp = root / ".cproject"
+    if cp.is_file() and SOAR_TEST.parent == root:
+        raw = cp.read_bytes().decode("utf-8", errors="replace")
+        name = re.escape(SOAR_TEST.name)
+        new = re.sub(rf'(?<=excluding="){name}\|', "", raw)
+        new = re.sub(rf'excluding="{name}" ', "", new)
+        if new != raw:
+            cp.write_bytes(new.encode("utf-8"))
+            done.append(".cproject (soar-test exclusion)")
+    for f in done:
+        say(f"  removed {f}")
+    return done, kept

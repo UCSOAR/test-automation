@@ -432,6 +432,31 @@ def cmd_setup_profiler(a) -> int:
     return 0 if profiler_setup.ready(root) else 1
 
 
+def cmd_uninstall(a) -> int:
+    """Take soar-test back out of the board repo: everything it wrote into the firmware
+    and the repo root. Doesn't go through _load(), which would set it all up again."""
+    from . import bootstrap, profiler_setup
+    found = config_mod.find_config()
+    root = found.resolve().parent if found else bootstrap.board_root()
+    if root is None:
+        print("no board repo found (run this from the board repo)")
+        return 1
+    print(f"{C['b']}removing soar-test from {root}{C['x']}")
+    fw = profiler_setup.uninstall(root, say=lambda m: print(f"{C['d']}{m}{C['x']}"))
+    files, kept = bootstrap.remove(root, say=lambda m: print(f"{C['d']}{m}{C['x']}"))
+    for k in kept:
+        print(f"{C['y']}  kept {k}: you edited it, delete it yourself if you don't need it{C['x']}")
+    if not fw and not files:
+        print("nothing to remove.")
+    else:
+        print(f"done. Logs (debug_log/) and reports (test-reports/) are left as they are.")
+        if fw:
+            print(f"{C['y']}firmware changed: rebuild and flash.{C['x']}")
+    print(f"{C['d']}running ./sts again sets everything up again. To drop soar-test itself:\n"
+          f"  git submodule deinit -f soar-test && git rm soar-test   (or just delete the folder){C['x']}")
+    return 0
+
+
 def cmd_dash(a) -> int:
     from .dashboard_server import serve
     if not getattr(a, "no_build", False):
@@ -456,6 +481,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("init", help="write a starter soartest.yaml")
+    sub.add_parser("uninstall", help="remove everything soar-test added to this repo and its firmware")
 
     p = sub.add_parser("list", help="list tests the board reports")
     _common(p)
@@ -517,6 +543,8 @@ def _run_args(p, name: str) -> None:
 def _dispatch(a, passthrough: list[str]) -> int:
     if a.cmd == "init":
         return cmd_init(a)
+    if a.cmd == "uninstall":
+        return cmd_uninstall(a)
     if a.cmd == "list":
         return cmd_list(a)
     if a.cmd == "term":

@@ -571,3 +571,51 @@ def test_bootstrap_sets_up_a_new_board_repo(tmp_path, monkeypatch):
     assert "debug_log/" in (root / ".gitignore").read_text()
     assert bootstrap.board_root(root / "soar-test") == root
     assert bootstrap.ensure(root, say=lambda m: None) == []
+
+
+def test_uninstall_undoes_bootstrap_exactly(tmp_path, monkeypatch):
+    """Files written by the first launch are removed again; an edited one is kept."""
+    from soartest import bootstrap
+    root = tmp_path / "Board"
+    (root / "Components").mkdir(parents=True)
+    (root / ".git").mkdir()
+    (root / ".gitignore").write_text("Debug/\n")
+    cproject = '<entry excluding="Drivers/x" kind="sourcePath" name=""/>\n'
+    (root / ".cproject").write_text(cproject)
+    monkeypatch.setattr(bootstrap, "SOAR_TEST", root / "soar-test")
+    (root / "soar-test").mkdir()
+    bootstrap.ensure(root, say=lambda m: None)
+    (root / "sim").write_text("# my own sim launcher\n")          # edited by the user: kept
+    done, kept = bootstrap.remove(root, say=lambda m: None)
+    assert kept == ["sim"]
+    assert (root / ".gitignore").read_text() == "Debug/\n"
+    assert (root / ".cproject").read_text() == cproject
+    assert not (root / "soartest.yaml").exists() and not (root / "test").exists()
+    assert not (root / "sts").exists() and not (root / "sts.cmd").exists()
+
+
+def test_profiler_fenced_and_uninstalled(tmp_path):
+    """Inserted firmware code is fenced as auto-generated and uninstall takes it all out."""
+    from soartest import profiler_setup as ps
+    root = tmp_path / "Board"
+    (root / "Core" / "Inc").mkdir(parents=True)
+    (root / "Components" / "Debug").mkdir(parents=True)
+    (root / "SoarOS").mkdir()
+    files = {
+        "Core/Inc/FreeRTOSConfig.h": "#define X 1\n/* USER CODE END Defines */\n",
+        "Components/SystemDefines.hpp": "#ifndef A\n#define A\n#endif\n",
+        "Components/main_system.cpp": '#include "a.hpp"\nvoid run_main() {\n    A::Inst().InitTask();\n}\n',
+        "Components/Debug/DebugTask.cpp": '#include "b.hpp"\nvoid f(const char* msg) {\n    if (0) {}\n'
+                                          '    else if (strcmp(msg, "sysinfo") == 0) {}\n}\n',
+    }
+    for rel, text in files.items():
+        (root / rel).write_text(text)
+    ps.apply(root, say=lambda m: None)
+    assert ps.ready(root)
+    for rel in files:
+        assert ps.BEGIN in (root / rel).read_text()
+    assert ps.HEADER_MARK in (root / "SoarOS" / "Profiler" / "ProfilerTask.cpp").read_text()
+    ps.uninstall(root, say=lambda m: None)
+    for rel, text in files.items():
+        assert (root / rel).read_text() == text, rel
+    assert not any((root / "SoarOS" / "Profiler").iterdir())
