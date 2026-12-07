@@ -21,7 +21,9 @@ export const app = $state({
   results: {},         // case name -> {status, msg, ms, values, expect}
   run: { active: false, total: 0, done: 0, counts: null },
   toast: '',
-  link: null           // UART throughput {tx_bps, rx_bps, baud, tx_pct, rx_pct, ...}
+  link: null,          // UART throughput {tx_bps, rx_bps, baud, tx_pct, rx_pct, ...}
+  profiler: null,      // latest intercepted SoarOS ProfilerTask report from terminal/UART
+  tags: []             // tagged commands / results for the current session
 });
 
 let pending = false;
@@ -76,6 +78,7 @@ export async function refresh() {
     app.st = await api.state();
     histLimit = app.st?.config?.dashboard?.history || 600;
     app.run.active = app.st.running;
+    if (Array.isArray(app.st.tags)) app.tags = app.st.tags;
     for (const r of app.st.last_results || []) {
       if (!app.results[r.name]) app.results[r.name] = r;
     }
@@ -109,6 +112,12 @@ function onEvent(ev) {
       break;
     case 'link':
       app.link = ev;
+      break;
+    case 'profiler':
+      app.profiler = ev;
+      break;
+    case 'tag':
+      app.tags = [...app.tags, ev].slice(-500);
       break;
     case 'frame':
       pushCapped(buf.frames, ev, 1000);

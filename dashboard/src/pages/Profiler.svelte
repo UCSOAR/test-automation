@@ -46,6 +46,17 @@
     if (repeat) timer = setInterval(once, 3000);
     return () => clearInterval(timer);
   });
+  // Live profiler tables intercepted from the terminal stream update this view automatically.
+  let lastInterceptT = 0;
+  $effect(() => {
+    const p = app.profiler;
+    if (p && p.ok && p.t && p.t !== lastInterceptT) {
+      lastInterceptT = p.t;
+      rep = p;
+      err = '';
+      record(p);
+    }
+  });
   // Stop: no more repeats, and tell the board to stop printing the table
   // (also stops a "profile" typed in the terminal)
   let stopping = $state(false);
