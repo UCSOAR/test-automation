@@ -36,6 +36,12 @@ _BRACKET_RE = re.compile(r"^\s*\[([^\[\]]{1,40})\]")
 _TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _SAFE_RE = re.compile(r"[^a-z0-9_-]+")
+_HAS_ALPHA_RE = re.compile(r"[A-Za-z]")
+_WIN_RESERVED = frozenset({
+    "con", "prn", "aux", "nul",
+    *(f"com{i}" for i in range(1, 10)),
+    *(f"lpt{i}" for i in range(1, 10)),
+})
 _STICKY_WINDOW_S = 1.5
 
 
@@ -45,8 +51,10 @@ def _stamp() -> str:
 
 
 def _sanitize_name(name: str) -> str:
-    cleaned = _SAFE_RE.sub("_", name.strip().lower()).strip("_-")
-    return cleaned[:48]
+    cleaned = _SAFE_RE.sub("_", name.strip().lower()).strip("_-")[:48].strip("_-")
+    if cleaned in _WIN_RESERVED:
+        cleaned = f"comp_{cleaned}"
+    return cleaned
 
 
 class SerialLog:
@@ -77,7 +85,7 @@ class SerialLog:
         self._f = open(self.path, "a", encoding="utf-8", buffering=1)  # line-buffered
         self._files["all.log"] = self._f
 
-        self._local = threading.local()
+        self._ctx_stack: list[tuple[str | None, str | None]] = []
         self._sticky_component: str | None = None
         self._sticky_until: float = 0.0
 
@@ -98,25 +106,25 @@ class SerialLog:
                 if s:
                     self.known_components.add(s)
 
-    def _ctx_stack(self) -> list[tuple[str | None, str | None]]:
-        stack = getattr(self._local, "stack", None)
-        if stack is None:
-            stack = []
-            self._local.stack = stack
-        return stack
-
     def _current_ctx(self) -> tuple[str | None, str | None]:
-        stack = self._ctx_stack()
-        return stack[-1] if stack else (None, None)
+        with self._lock:
+            return self._ctx_stack[-1] if self._ctx_stack else (None, None)
+
+    def current_channel(self) -> str | None:
+        ch, _ = self._current_ctx()
+        return ch
 
     @contextlib.contextmanager
     def channel(self, name: str, component: str | None = None) -> Iterator[None]:
-        stack = self._ctx_stack()
-        stack.append((name if name in VALID_CHANNELS else None, component))
+        entry = (name if name in VALID_CHANNELS else None, component)
+        with self._lock:
+            self._ctx_stack.append(entry)
         try:
             yield
         finally:
-            stack.pop()
+            with self._lock:
+                if self._ctx_stack:
+                    self._ctx_stack.pop()
 
     def _open_rel(self, rel: str):
         f = self._files.get(rel)
@@ -138,32 +146,38 @@ class SerialLog:
             return None
 
         # 1. Explicit bracketed firmware prefix like [IMU], [BQ76942], [COM12:err*?]
+        #    Ignore severity levels and numeric-only/timestamp brackets like [12:34:56.789].
         m = _BRACKET_RE.match(clean)
         if m:
             raw = m.group(1).strip()
-            if raw.upper() not in _SEVERITY_TAGS:
+            if raw.upper() not in _SEVERITY_TAGS and _HAS_ALPHA_RE.search(raw):
                 s = _sanitize_name(raw)
                 if s:
                     return s
+
+        with self._lock:
+            known = set(self.known_components)
+            sticky_comp = self._sticky_component
+            sticky_until = self._sticky_until
 
         # 2. Match known components / prefixes from first few tokens
         tokens = _TOKEN_RE.findall(clean)[:4]
         for tok in tokens:
             low = tok.lower()
-            if low in self.known_components:
+            if low in known:
                 return low
             # Split compound names like bq_cells, fs_test, imu.read, baro1
             head = re.split(r"[_.-]", low, maxsplit=1)[0]
-            if head in self.known_components:
+            if head in known:
                 return head
             # Strip trailing digits (e.g. baro1 -> baro, bq76942 -> bq)
             alpha = re.sub(r"\d+$", "", head)
-            if alpha and alpha in self.known_components:
+            if alpha and alpha in known:
                 return alpha
 
         # 3. For RX lines with no explicit match, use recent TX component stickiness
-        if not is_tx and self._sticky_component and time.monotonic() <= self._sticky_until:
-            return self._sticky_component
+        if not is_tx and sticky_comp and time.monotonic() <= sticky_until:
+            return sticky_comp
         return None
 
     def _w(
@@ -177,17 +191,21 @@ class SerialLog:
         detect: bool = False,
     ) -> str | None:
         ctx_ch, ctx_comp = self._current_ctx()
-        ch = channel if channel in VALID_CHANNELS else ctx_ch
+        ch = channel if channel in VALID_CHANNELS else (ctx_ch or ("terminal" if detect else None))
         explicit_comp = component or ctx_comp
         comp = self.detect_component(text, explicit_comp, is_tx=is_tx) if detect else (
             _sanitize_name(explicit_comp) if explicit_comp else None
         )
-        if is_tx and comp:
-            self._sticky_component = comp
-            self._sticky_until = time.monotonic() + _STICKY_WINDOW_S
-
-        formatted = f"{_stamp()} {mark} {text}\n"
         with self._lock:
+            if is_tx:
+                if comp:
+                    self._sticky_component = comp
+                    self._sticky_until = time.monotonic() + _STICKY_WINDOW_S
+                else:
+                    self._sticky_component = None
+                    self._sticky_until = 0.0
+
+            formatted = f"{_stamp()} {mark} {text}\n"
             if self._closed:
                 return comp
             if not self._f.closed:

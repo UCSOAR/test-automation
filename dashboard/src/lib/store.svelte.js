@@ -12,6 +12,7 @@ const MAX_LOG = 5000;
 const FRAME_MS = 125;
 
 const buf = { readings: new Map(), log: [], lines: [], frames: [], exchanges: [] };
+let lineUid = 0;
 
 export const app = $state({
   st: null,            // last /api/state
@@ -107,6 +108,7 @@ function onEvent(ev) {
       break;
     }
     case 'line':
+      ev._uid = ++lineUid;
       pushCapped(buf.lines, ev, MAX_LINES);
       bump();
       break;

@@ -142,3 +142,40 @@ def test_discover_commands(tmp_path):
     finally:
         if board.dut:
             board.dut.close()
+
+
+def test_profiler_log_not_duplicated_and_api_run_guarded_when_paused(tmp_path):
+    import json, threading, urllib.request, urllib.error
+    from soartest.dashboard_server import _Server, make_handler
+
+    board, hub = _make_board(tmp_path)
+    srv = _Server(("127.0.0.1", 0), make_handler(board, hub))
+    port = srv.server_address[1]
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    try:
+        # Inside profiler channel, profiler RX lines should be written ONCE to profiler.log
+        with board.dut.t.log.channel("profiler"):
+            board.dut.t._rx("Task Name, Task State, Task Priority, Stack High Water Mark (words), Task CPU Usage")
+            board.dut.t._rx("IDLE, Ready, 0, 108, 88%")
+            board.dut.t._rx("Free Heap (bytes), Min Ever Free Heap (bytes)")
+            board.dut.t._rx("19296, 18640")
+        prof_lines = (board.dut.t.log.session_dir / "profiler.log").read_text(encoding="utf-8").splitlines()
+        assert sum(1 for l in prof_lines if "19296, 18640" in l) == 1
+
+        # POST /api/run while paused must return 409
+        board.pause_port()
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/run",
+            data=json.dumps({"patterns": ["sys.info"]}).encode(),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            urllib.request.urlopen(req, timeout=5)
+        assert exc.value.code == 409
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        if board.dut:
+            board.dut.close()

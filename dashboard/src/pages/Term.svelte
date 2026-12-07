@@ -383,7 +383,7 @@
 
   <div class="workspace" class:with-side={Boolean(sideTab)} class:expanded>
     <div class="term" bind:this={box} role="log" aria-live="off">
-      {#each filtered as l (l.id ?? `${l.t}-${l.text}`)}
+      {#each filtered as l (l._uid ?? l.id ?? `${l.t}-${l.text}`)}
         {@const ltags = tagsByLine.get(l.id) || []}
         <div class="ln" class:tx={l.dir === '>'} class:sys={l.dir === '#'}>
           <span class="t">{clock(l.t)}</span>

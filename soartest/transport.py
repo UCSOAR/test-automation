@@ -142,7 +142,8 @@ class SerialTransport(Transport):
         self.ser.reset_input_buffer()
         self.baud = int(baud)
         self.tx_gap_s, self.rx_quiet_s, self.rx_quiet_max_s = 0.05, 0.02, 0.3
-        threading.Thread(target=self._pump, args=(self._read,), daemon=True).start()
+        self._pump_thread = threading.Thread(target=self._pump, args=(self._read,), daemon=True)
+        self._pump_thread.start()
 
     def _read(self):
         if not self.ser.is_open:

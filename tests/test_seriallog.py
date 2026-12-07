@@ -104,3 +104,53 @@ def test_open_log_extracts_known_components_from_cfg(tmp_path):
         assert "baro07" in log.known_components
     finally:
         log.close()
+
+
+def test_windows_reserved_names_and_numeric_brackets(tmp_path):
+    log = SerialLog(tmp_path, "dash", "COM12")
+    try:
+        # Windows DOS reserved names must be safely prefixed, never bare con/nul/aux/prn/com1..9/lpt1..9
+        for raw in ("CON", "NUL", "AUX", "PRN", "COM1", "LPT1"):
+            comp = log.rx(f"[{raw}] test line")
+            assert comp is not None
+            assert comp.startswith("comp_")
+            assert (log.session_dir / "components" / f"{comp}.log").is_file()
+
+        # Numeric/timestamp brackets must NOT create component files
+        assert log.rx("[12:34:56.789] hello") is None
+        assert log.rx("[1042] tick") is None
+    finally:
+        log.close()
+
+
+def test_channel_applies_across_threads_and_sticky_clears_on_unmatched_tx(tmp_path):
+    import threading
+
+    log = SerialLog(tmp_path, "dash", "COM12", known_components={"bq"})
+    try:
+        # Background RX thread should see active channel/component from main thread
+        with log.channel("sensors", component="baro"):
+            err = []
+            def bg():
+                try:
+                    log.rx("pressure_pa=88400")
+                except Exception as e:
+                    err.append(e)
+            th = threading.Thread(target=bg)
+            th.start()
+            th.join(timeout=2)
+            assert not err
+
+        assert "pressure_pa=88400" in (log.session_dir / "sensors.log").read_text(encoding="utf-8")
+        assert "pressure_pa=88400" in (log.session_dir / "components" / "baro.log").read_text(encoding="utf-8")
+
+        # Idle RX falls back to terminal.log
+        log.rx("unsolicited boot message")
+        assert "unsolicited boot message" in (log.session_dir / "terminal.log").read_text(encoding="utf-8")
+
+        # Sticky component clears when an unmatched TX command is sent
+        assert log.tx("bq_cells") == "bq"
+        assert log.tx("unrelated_cmd") is None
+        assert log.rx("plain reply without component") is None
+    finally:
+        log.close()

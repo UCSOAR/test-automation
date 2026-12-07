@@ -104,22 +104,28 @@ class Board:
         self.tags: list[dict] = []
         self._prof_ic = ProfilerInterceptor()
         self._scraping_h_until = 0.0
+        self._profiling_api = False
 
     def _on_uart_line(self, d: str, line: str) -> None:
         with self._seq_lock:
             self._line_seq += 1
             line_id = self._line_seq
+            now = time.time()
         is_prof = False
         prof_rep = None
         log = self.dut.t.log if self.dut else None
         if d == "<":
             is_prof, prof_rep = self._prof_ic.feed(line)
-            if is_prof and log:
+            if is_prof and log and log.current_channel() != "profiler":
                 log.mirror_channel("profiler", "<", line)
             if time.monotonic() <= self._scraping_h_until:
                 found = scrape_soar_commands(line)
-                if found - self.discovered_commands:
-                    self.discovered_commands.update(found)
+                added = False
+                with self._seq_lock:
+                    if found - self.discovered_commands:
+                        self.discovered_commands.update(found)
+                        added = True
+                if added:
                     self.hub.publish({"type": "state"})
         comp = log.detect_component(line, is_tx=(d == ">")) if log else None
         self.hub.publish({
@@ -127,11 +133,11 @@ class Board:
             "id": line_id,
             "dir": d,
             "text": line,
-            "t": time.time(),
+            "t": now,
             "component": comp,
             "profiler": is_prof,
         })
-        if prof_rep is not None:
+        if prof_rep is not None and not self._profiling_api:
             self.hub.publish({"type": "profiler", **prof_rep})
 
     # ---- connection --------------------------------------------------------
@@ -249,6 +255,8 @@ class Board:
                               "gated": c.skip_reason,
                               "kind": "command" if c.desc.command else "proto" if c.desc.proto else "board"})
         keep = ("suites", "profiles", "overrides", "commands", "dashboard", "run")
+        with self._seq_lock:
+            disc_snap = set(self.discovered_commands)
         return {
             "connected": bool(d), "error": self.error,
             "port": getattr(d.t, "port", self.cfg["target"]["port"]) if d else self.cfg["target"]["port"],
@@ -262,7 +270,7 @@ class Board:
             "log_dir": str(d.t.log.session_dir) if d and d.t.log else None,
             "log_files": d.t.log.active_files() if d and d.t.log else [],
             "csv_file": str(self.csv_path) if self.csv_path else None,
-            "commands": collect_commands(self.cfg, self.tests, self.discovered_commands),
+            "commands": collect_commands(self.cfg, self.tests, disc_snap),
             "tags": list(self.tags[-200:]),
             "last_results": self.last_results,
             "proto": {"connected": bool(self.proto), "port": self.cfg["proto"].get("port"), "error": self.proto_error},
@@ -286,7 +294,7 @@ class Board:
         i = 0
         while True:
             p = self.poll
-            if not (p["enabled"] and self.dut and not self.running and p["devices"]):
+            if not (p["enabled"] and self.dut and not self.port_paused and not self.running and p["devices"]):
                 time.sleep(0.1)
                 continue
             devs = p["devices"]
@@ -453,8 +461,12 @@ class Board:
                 return
             self._poll_was_enabled = bool(self.poll["enabled"])
             self.poll["enabled"] = False
-            if isinstance(self.dut.t, SerialTransport) and self.dut.t.ser.is_open:
-                self.dut.t.ser.close()
+            if isinstance(self.dut.t, SerialTransport):
+                if self.dut.t.ser.is_open:
+                    self.dut.t.ser.close()
+                th = getattr(self.dut.t, "_pump_thread", None)
+                if th is not None and th.is_alive():
+                    th.join(timeout=0.5)
             self.port_paused = True
             if self.dut.t.log:
                 self.dut.t.log.note("port paused (handle released)", channel="terminal")
@@ -471,7 +483,9 @@ class Board:
                 if not self.dut.t.ser.is_open:
                     self.dut.t.ser.open()
                 self.dut.t.ser.reset_input_buffer()
-                threading.Thread(target=self.dut.t._pump, args=(self.dut.t._read,), daemon=True).start()
+                th = threading.Thread(target=self.dut.t._pump, args=(self.dut.t._read,), daemon=True)
+                self.dut.t._pump_thread = th
+                th.start()
                 reopened_serial = True
             self.port_paused = False
             self._prof_ic.reset()
@@ -512,9 +526,12 @@ class Board:
                     continue
                 lines.append(ln)
             found = scrape_soar_commands("\n".join(lines))
-            self.discovered_commands.update(found)
-            added = len(self.discovered_commands) - before
-            cmds = collect_commands(self.cfg, self.tests, self.discovered_commands)
+            with self._seq_lock:
+                before = len(self.discovered_commands)
+                self.discovered_commands.update(found)
+                added = len(self.discovered_commands) - before
+                disc_snap = set(self.discovered_commands)
+            cmds = collect_commands(self.cfg, self.tests, disc_snap)
         self.hub.publish({"type": "state"})
         return {"ok": True, "commands": cmds, "added": added}
 
@@ -637,6 +654,8 @@ def make_handler(board: Board, hub: Hub):
                     return self._json({"error": "a run is already in progress"}, 409)
                 if not board.dut:
                     return self._json({"error": "board not connected"}, 409)
+                if board.port_paused:
+                    return self._json({"error": "port is paused (run :r or Resume Port)"}, 409)
                 threading.Thread(target=board.run_tests, args=(b,), daemon=True).start()
                 return self._json({"ok": True})
             if u.path == "/api/stop":
@@ -690,12 +709,16 @@ def make_handler(board: Board, hub: Hub):
                     return self._json({"error": "tests are running"}, 409)
                 from . import profiler
                 with board.lock:
-                    log = board.dut.t.log
-                    if log:
-                        with log.channel("profiler"):
+                    board._profiling_api = True
+                    try:
+                        log = board.dut.t.log
+                        if log:
+                            with log.channel("profiler"):
+                                res = profiler.run(board.dut)
+                        else:
                             res = profiler.run(board.dut)
-                    else:
-                        res = profiler.run(board.dut)
+                    finally:
+                        board._profiling_api = False
                 return self._json(res)
             if u.path.startswith("/api/proto/"):
                 return self._proto(u.path.rsplit("/", 1)[1], b)
