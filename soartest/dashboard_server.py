@@ -43,7 +43,8 @@ from .uart_tests import as_tests as uart_tests
 from .dut import FLAG_NAMES, Dut
 from .seriallog import open_log
 from .selection import build_cases
-from .transport import open_transport
+from .term_features import ProfilerInterceptor, collect_commands, scrape_soar_commands
+from .transport import SerialTransport, open_transport
 
 DIST = Path(__file__).resolve().parent.parent / "dashboard" / "dist"
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
@@ -94,6 +95,44 @@ class Board:
         self._csv = None
         self.proto = None                   # ProtoLink (protocol UART) or None
         self.proto_error = ""
+        self._line_seq = 0
+        self._tag_seq = 0
+        self._seq_lock = threading.Lock()
+        self.port_paused = False
+        self._poll_was_enabled = False
+        self.discovered_commands: set[str] = set()
+        self.tags: list[dict] = []
+        self._prof_ic = ProfilerInterceptor()
+        self._scraping_h_until = 0.0
+
+    def _on_uart_line(self, d: str, line: str) -> None:
+        with self._seq_lock:
+            self._line_seq += 1
+            line_id = self._line_seq
+        is_prof = False
+        prof_rep = None
+        log = self.dut.t.log if self.dut else None
+        if d == "<":
+            is_prof, prof_rep = self._prof_ic.feed(line)
+            if is_prof and log:
+                log.mirror_channel("profiler", "<", line)
+            if time.monotonic() <= self._scraping_h_until:
+                found = scrape_soar_commands(line)
+                if found - self.discovered_commands:
+                    self.discovered_commands.update(found)
+                    self.hub.publish({"type": "state"})
+        comp = log.detect_component(line, is_tx=(d == ">")) if log else None
+        self.hub.publish({
+            "type": "line",
+            "id": line_id,
+            "dir": d,
+            "text": line,
+            "t": time.time(),
+            "component": comp,
+            "profiler": is_prof,
+        })
+        if prof_rep is not None:
+            self.hub.publish({"type": "profiler", **prof_rep})
 
     # ---- connection --------------------------------------------------------
     def connect(self, port: str | None = None) -> None:
@@ -101,17 +140,22 @@ class Board:
             if self.dut:
                 self.dut.close()
                 self.dut = None
+            self.port_paused = False
+            self._poll_was_enabled = False
+            self._prof_ic.reset()
+            self.discovered_commands.clear()
             if port:
                 self.cfg["target"]["port"] = port
             try:
                 t = open_transport(str(self.cfg["target"]["port"]), int(self.cfg["target"]["baud"]), self.cfg)
                 t.log = open_log(self.cfg, "dash", t.port)
-                t.listeners.append(lambda d, line: self.hub.publish(
-                    {"type": "line", "dir": d, "text": line, "t": time.time()}))
+                t.listeners.append(self._on_uart_line)
                 dut = Dut(t)
                 dut.hello(wait_s=float(self.cfg["target"].get("boot_wait_s", 2.0)) + 1.0)
                 self.tests = dut.list_tests()
                 self.dut, self.error = dut, ""
+                if t.log:
+                    t.log.add_known_components(d.name for d in self.all_devices())
             except BaseException as e:      # SystemExit from autodetect included
                 self.error = str(e) or e.__class__.__name__
             if self.dut:
@@ -122,6 +166,14 @@ class Board:
                 self.poll["devices"] = saved or have
             self.connect_proto()
         self.hub.publish({"type": "state"})
+        if self.dut and isinstance(self.dut.t, SerialTransport):
+            threading.Thread(target=self._discover_quiet, daemon=True).start()
+
+    def _discover_quiet(self) -> None:
+        try:
+            self.discover_commands(wait_s=0.25)
+        except Exception:  # noqa: BLE001
+            pass
 
     def cmd_sensors(self) -> dict:
         """Debug commands marked `live: true` that report numbers (`values:`) act as live
@@ -200,13 +252,18 @@ class Board:
         return {
             "connected": bool(d), "error": self.error,
             "port": getattr(d.t, "port", self.cfg["target"]["port"]) if d else self.cfg["target"]["port"],
+            "port_paused": self.port_paused,
             "board": d.info if d else {},
             "devices": [vars(x) for x in self.all_devices()] if d else [],
             "cases": cases, "poll": self.poll, "running": self.running,
             "config": {**{k: self.cfg.get(k) for k in keep}, "proto_messages": self.cfg["proto"].get("messages") or {}},
             "config_file": self.cfg.get("_path"), "dash_file": self.cfg.get("_dash_path"),
             "log_file": str(d.t.log.path) if d and d.t.log else None,
+            "log_dir": str(d.t.log.session_dir) if d and d.t.log else None,
+            "log_files": d.t.log.active_files() if d and d.t.log else [],
             "csv_file": str(self.csv_path) if self.csv_path else None,
+            "commands": collect_commands(self.cfg, self.tests, self.discovered_commands),
+            "tags": list(self.tags[-200:]),
             "last_results": self.last_results,
             "proto": {"connected": bool(self.proto), "port": self.cfg["proto"].get("port"), "error": self.proto_error},
         }
@@ -250,12 +307,21 @@ class Board:
             i += 1
             t0 = time.monotonic()
             with self.lock:
-                if not self.dut:
+                if not self.dut or self.port_paused:
                     continue
+                log = self.dut.t.log
                 if unit.startswith("cmd."):
                     from .commands import run as run_command
                     spec = next(c for c, _ in cmds.values() if c.name == unit)
-                    r = run_command(self.dut, spec)
+                    comp = spec.name.split(".")[1] if "." in spec.name else None
+                    ctx = log.channel("sensors", component=comp) if log else None
+                    if ctx:
+                        ctx.__enter__()
+                    try:
+                        r = run_command(self.dut, spec)
+                    finally:
+                        if ctx:
+                            ctx.__exit__(None, None, None)
                     vals = {k: v for k, v in r.values.items() if k not in ("reply", "lines")}
                     readings = []
                     for d in devs:
@@ -270,7 +336,14 @@ class Board:
                         readings.append((d, "PASS" if dv and not probs else "FAIL",
                                          "; ".join(probs) or ("" if dv else "no reading"), dv))
                 else:
-                    r = self.dut.run("sensor.read", {"dev": unit, "samples": int(p["samples"])}, 1000)
+                    ctx = log.channel("sensors", component=unit) if log else None
+                    if ctx:
+                        ctx.__enter__()
+                    try:
+                        r = self.dut.run("sensor.read", {"dev": unit, "samples": int(p["samples"])}, 1000)
+                    finally:
+                        if ctx:
+                            ctx.__exit__(None, None, None)
                     readings = [(unit, r.status, r.msg, r.values)]
             ts = time.time()
             for dev, status, msg, values in readings:
@@ -324,6 +397,11 @@ class Board:
                 status, msg = "PASS", ""
                 with self.lock:
                     n_before = len(plugin.records)
+                    log = self.dut.t.log if self.dut else None
+                    comp = c.dev.name if c.dev else None
+                    ctx = log.channel("tests", component=comp) if log else None
+                    if ctx:
+                        ctx.__enter__()
                     try:
                         plugin.execute(c)
                     except Skipped as e:
@@ -332,6 +410,9 @@ class Board:
                         status, msg = "FAIL", str(e.msg if hasattr(e, "msg") else e)
                     except Exception as e:  # noqa: BLE001
                         status, msg = "ERROR", f"{e.__class__.__name__}: {e}"
+                    finally:
+                        if ctx:
+                            ctx.__exit__(None, None, None)
                 rec = plugin.records[n_before] if len(plugin.records) > n_before else {}
                 res = {"name": c.name, "status": status, "msg": msg, "ms": rec.get("ms", int((time.monotonic() - t0) * 1000)),
                        "values": rec.get("values", {}), "expect": c.expect, "t": time.time()}
@@ -351,8 +432,122 @@ class Board:
 
     def send(self, line: str) -> None:
         with self.lock:
-            if self.dut:
+            if not self.dut:
+                raise RuntimeError("board not connected")
+            if self.port_paused:
+                raise RuntimeError("port is paused (run :r or Resume Port)")
+            if line.strip() == "h":
+                self._scraping_h_until = time.monotonic() + 1.0
+            log = self.dut.t.log
+            if log:
+                with log.channel("terminal"):
+                    self.dut.t.write_line(line)
+            else:
                 self.dut.t.write_line(line)
+
+    def pause_port(self) -> None:
+        with self.lock:
+            if not self.dut:
+                raise RuntimeError("board not connected")
+            if self.port_paused:
+                return
+            self._poll_was_enabled = bool(self.poll["enabled"])
+            self.poll["enabled"] = False
+            if isinstance(self.dut.t, SerialTransport) and self.dut.t.ser.is_open:
+                self.dut.t.ser.close()
+            self.port_paused = True
+            if self.dut.t.log:
+                self.dut.t.log.note("port paused (handle released)", channel="terminal")
+        self.hub.publish({"type": "state"})
+
+    def resume_port(self) -> None:
+        reopened_serial = False
+        with self.lock:
+            if not self.dut:
+                raise RuntimeError("board not connected")
+            if not self.port_paused:
+                return
+            if isinstance(self.dut.t, SerialTransport):
+                if not self.dut.t.ser.is_open:
+                    self.dut.t.ser.open()
+                self.dut.t.ser.reset_input_buffer()
+                threading.Thread(target=self.dut.t._pump, args=(self.dut.t._read,), daemon=True).start()
+                reopened_serial = True
+            self.port_paused = False
+            self._prof_ic.reset()
+            if self._poll_was_enabled:
+                self.poll["enabled"] = True
+            if self.dut.t.log:
+                self.dut.t.log.note("port resumed", channel="terminal")
+        self.hub.publish({"type": "state"})
+        if reopened_serial:
+            def _after_resume() -> None:
+                time.sleep(0.3)
+                self._discover_quiet()
+            threading.Thread(target=_after_resume, daemon=True).start()
+
+    def discover_commands(self, wait_s: float = 0.25) -> dict:
+        with self.lock:
+            if not self.dut:
+                raise RuntimeError("board not connected")
+            if self.port_paused:
+                raise RuntimeError("port is paused (run :r or Resume Port)")
+            before = len(self.discovered_commands)
+            self.dut.t.drain()
+            self._scraping_h_until = time.monotonic() + wait_s + 0.25
+            log = self.dut.t.log
+            if log:
+                with log.channel("terminal"):
+                    self.dut.t.write_line("h")
+            else:
+                self.dut.t.write_line("h")
+            deadline = time.monotonic() + wait_s
+            lines: list[str] = []
+            while time.monotonic() < deadline:
+                rem = max(0.01, min(0.05, deadline - time.monotonic()))
+                ln = self.dut.t.readline(rem)
+                if ln is None:
+                    if lines:
+                        break
+                    continue
+                lines.append(ln)
+            found = scrape_soar_commands("\n".join(lines))
+            self.discovered_commands.update(found)
+            added = len(self.discovered_commands) - before
+            cmds = collect_commands(self.cfg, self.tests, self.discovered_commands)
+        self.hub.publish({"type": "state"})
+        return {"ok": True, "commands": cmds, "added": added}
+
+    def add_tag(
+        self,
+        label: str,
+        line_id: int | None = None,
+        line: str = "",
+        component: str | None = None,
+    ) -> dict:
+        clean_label = str(label or "").strip()
+        if not clean_label:
+            raise ValueError("tag label is required")
+        with self._seq_lock:
+            self._tag_seq += 1
+            tid = self._tag_seq
+        log = self.dut.t.log if self.dut else None
+        resolved_comp = component or (log.detect_component(line) if log and line else None)
+        entry = {
+            "id": tid,
+            "label": clean_label,
+            "line_id": line_id,
+            "line": str(line or ""),
+            "component": resolved_comp,
+            "t": time.time(),
+        }
+        self.tags.append(entry)
+        if len(self.tags) > 500:
+            self.tags = self.tags[-500:]
+        if log:
+            log.tag(clean_label, entry["line"], component=resolved_comp)
+        self.hub.publish({"type": "tag", **entry})
+        return entry
 
     def save_config(self, body: dict) -> str:
         path = config_mod.save_dashboard(self.cfg, body)
@@ -448,8 +643,39 @@ def make_handler(board: Board, hub: Hub):
                 board.stop_flag.set()
                 return self._json({"ok": True})
             if u.path == "/api/send":
-                board.send(str(b.get("line", "")))
+                try:
+                    board.send(str(b.get("line", "")))
+                except RuntimeError as e:
+                    return self._json({"error": str(e)}, 409)
                 return self._json({"ok": True})
+            if u.path == "/api/pause":
+                try:
+                    board.pause_port()
+                except Exception as e:  # noqa: BLE001
+                    return self._json({"error": str(e)}, 409)
+                return self._json({"ok": True, "port_paused": True})
+            if u.path == "/api/resume":
+                try:
+                    board.resume_port()
+                except Exception as e:  # noqa: BLE001
+                    return self._json({"error": str(e)}, 409)
+                return self._json({"ok": True, "port_paused": False})
+            if u.path == "/api/discover":
+                try:
+                    return self._json(board.discover_commands())
+                except RuntimeError as e:
+                    return self._json({"error": str(e)}, 409)
+            if u.path == "/api/tag":
+                try:
+                    entry = board.add_tag(
+                        label=b.get("label", ""),
+                        line_id=b.get("line_id"),
+                        line=b.get("line", ""),
+                        component=b.get("component"),
+                    )
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
+                return self._json({"ok": True, "tag": entry})
             if u.path == "/api/config":
                 try:
                     return self._json({"ok": True, "saved_to": board.save_config(b)})
@@ -458,11 +684,18 @@ def make_handler(board: Board, hub: Hub):
             if u.path == "/api/profile":
                 if not board.dut:
                     return self._json({"error": "board not connected"}, 409)
+                if board.port_paused:
+                    return self._json({"error": "port is paused (run :r or Resume Port)"}, 409)
                 if board.running:
                     return self._json({"error": "tests are running"}, 409)
                 from . import profiler
                 with board.lock:
-                    res = profiler.run(board.dut)
+                    log = board.dut.t.log
+                    if log:
+                        with log.channel("profiler"):
+                            res = profiler.run(board.dut)
+                    else:
+                        res = profiler.run(board.dut)
                 return self._json(res)
             if u.path.startswith("/api/proto/"):
                 return self._proto(u.path.rsplit("/", 1)[1], b)

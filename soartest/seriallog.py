@@ -213,6 +213,15 @@ class SerialLog:
         comp = component or self.detect_component(line)
         self._w("#", body, channel="terminal", component=comp, detect=False)
 
+    def mirror_channel(self, channel: str, mark: str, text: str) -> None:
+        """Write a line to a specific suite channel log without duplicating it in all.log."""
+        if channel not in VALID_CHANNELS:
+            return
+        formatted = f"{_stamp()} {mark} {text}\n"
+        with self._lock:
+            if not self._closed:
+                self._open_rel(f"{channel}.log").write(formatted)
+
     def active_files(self) -> list[str]:
         with self._lock:
             return sorted(self._files.keys())
