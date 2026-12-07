@@ -1,5 +1,5 @@
 <script>
-  // SoarOS ProfilerTask: every task's state, priority, CPU % and stack headroom ("profile").
+  // SoarOS ProfilerTask: every task's state, priority, CPU % and stack headroom ("top").
   import { app } from '../lib/store.svelte.js';
   import { api } from '../lib/api.js';
   import Chart from '../lib/Chart.svelte';
@@ -58,12 +58,12 @@
     }
   });
   // Stop: no more repeats, and tell the board to stop printing the table
-  // (also stops a "profile" typed in the terminal)
+  // (also stops a "top" typed in the terminal)
   let stopping = $state(false);
   async function stop() {
     repeat = false;
     stopping = true;
-    try { await api.send('stop profiling'); err = ''; } catch (e) { err = e.message; }
+    try { await api.send('topq'); err = ''; } catch (e) { err = e.message; }
     stopping = false;
   }
   const low = (t) => rep && t.stack_free < rep.stack_low;

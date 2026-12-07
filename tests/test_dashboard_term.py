@@ -35,7 +35,7 @@ def test_monotonic_line_ids_and_state_fields(tmp_path):
         assert st["port_paused"] is False
         assert st["log_dir"] is not None
         assert isinstance(st["log_files"], list)
-        assert isinstance(st["commands"], list) and "profile" in st["commands"]
+        assert isinstance(st["commands"], list) and "top" in st["commands"] and "topq" in st["commands"]
         assert st["tags"] == []
 
         board.send("help")

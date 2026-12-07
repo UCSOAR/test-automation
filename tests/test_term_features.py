@@ -38,7 +38,7 @@ def test_collect_commands_merges_and_sorts():
     for expected in (
         "bq_cells", "bq_stack", "sysinfo", "led_blink",
         "sensor.read", "flash.id",
-        "help", "devices", "list", "profile", "stop profiling",
+        "help", "devices", "list", "top", "topq",
         ":p", ":r", ":e", ":c", ":h", ":tag", ":decode", ":discover",
     ):
         assert expected in merged

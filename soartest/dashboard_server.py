@@ -12,7 +12,7 @@ One process owns the serial port. The browser talks to it over:
   POST /api/config           {suites, profiles, overrides, commands, dashboard} -> saved
   POST /api/reconnect        {port?, proto_port?}  connect, and remember the ports
   GET  /api/ports            serial ports on this PC (+ sim)
-  POST /api/profile          SoarOS ProfilerTask table (profile / stop profiling): CPU % and stack per task
+  POST /api/profile          SoarOS ProfilerTask table (top / topq): CPU % and stack per task
   GET  /api/proto            protocol UART: port, catalogue (named messages + expectations), recent frames
   POST /api/proto/preview    {text} -> encoded message + bytes + what should happen (nothing sent)
   POST /api/proto/send       {text} -> one exchange: sent, observed on both UARTs, checks

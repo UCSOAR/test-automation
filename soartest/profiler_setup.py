@@ -6,7 +6,7 @@ Steps (each skipped when already done, so it is safe to run again):
   2. Core/Inc/FreeRTOSConfig.h: profiler block in USER CODE BEGIN Defines
   3. Components/SystemDefines.hpp: TASK_PROFILER_* constants
   4. main_system.cpp: start ProfilerTask
-  5. DebugTask.cpp: "profile" / "stop profiling" commands
+  5. DebugTask.cpp: "top" / "topq" commands
   6. .cproject: don't exclude SoarOS/Profiler from the build
 
 `check()` reports the state without changing anything (printed by `./sts`).
@@ -35,7 +35,7 @@ def fence(block: str) -> str:
     return f"{BEGIN}\n{block}{'' if block.endswith(chr(10)) else chr(10)}{END}\n"
 
 
-CONFIG_BLOCK = """/* SoarOS profiler (SoarOS/Profiler/ProfilerTask, debug commands "profile" / "stop profiling").
+CONFIG_BLOCK = """/* SoarOS profiler (SoarOS/Profiler/ProfilerTask, debug commands "top" / "topq").
    The run-time counter is SoarOS/Profiler/RunTimeStatsTimer.c: the Cortex-M7 DWT cycle
    counter scaled to 20 kHz, so no hardware timer or CubeMX change is needed. */
 #define configGENERATE_RUN_TIME_STATS 1 // 1 = enable profiling, 0 = disable profiling
@@ -121,7 +121,7 @@ def check(root: Path) -> list[tuple[str, bool, str]]:
     m = b.main.read_text(errors="replace") if b.main.is_file() else ""
     out.append(("main_system.cpp", bool(re.search(r"^\s*ProfilerTask::Inst\(\)\.InitTask\(\)", m, re.M)), "starts the task"))
     dt = b.debug.read_text(errors="replace") if b.debug else ""
-    out.append(("DebugTask.cpp", '"profile"' in dt, "profile / stop profiling"))
+    out.append(("DebugTask.cpp", '"top"' in dt, "top / topq"))
     marked = all(BEGIN in (p.read_text(errors="replace") if p and p.is_file() else BEGIN)
                  for p in (b.config, b.defines, b.main, b.debug))
     out.append(("markers", marked, "inserted code fenced as auto-generated"))
@@ -217,15 +217,15 @@ def apply(root: Path, say=print) -> list[str]:
 
     # 5. DebugTask.cpp
     text, crlf = _read(b.debug)
-    if '"profile"' not in text:
+    if '"top"' not in text:
         m = re.search(r'^([ \t]*)else\s+if\s*\(\s*strcmp\s*\(\s*msg\s*,\s*"sysinfo"\s*\)\s*==\s*0\s*\)', text, re.M)
         if not m:
             raise SystemExit(f'setup-profiler: no `else if (strcmp(msg, "sysinfo") == 0)` in {b.debug.name}; '
-                             'add the profile commands by hand (see the SoarOS README)')
+                             'add the top/topq commands by hand (see the SoarOS README)')
         ind = m.group(1)
         block = (f"#if (configGENERATE_RUN_TIME_STATS == 1)  // SoarOS profiler: task table every 2 s\n"
-                 f"{ind}else if (strcmp(msg, \"profile\") == 0) {{\n{ind}    profileSystem = true;\n"
-                 f"{ind}}} else if (strcmp(msg, \"stop profiling\") == 0) {{\n{ind}    profileSystem = false;\n"
+                 f"{ind}else if (strcmp(msg, \"top\") == 0) {{\n{ind}    profileSystem = true;\n"
+                 f"{ind}}} else if (strcmp(msg, \"topq\") == 0) {{\n{ind}    profileSystem = false;\n"
                  f"{ind}}}\n#endif\n")
         text = text[:m.start()] + fence(block) + text[m.start():]
         if "ProfilerTask.hpp" not in text:

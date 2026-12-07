@@ -425,7 +425,7 @@ def cmd_setup_profiler(a) -> int:
     for name, ok, what in profiler_setup.check(root):
         print(f"  {C['g'] + 'ok' if ok else C['r'] + 'missing'}{C['x']}  {name:<18} {C['d']}{what}{C['x']}")
     if done:
-        print(f"{len(done)} file(s) changed (see git diff). Rebuild + flash, then 'profile' in the terminal "
+        print(f"{len(done)} file(s) changed (see git diff). Rebuild + flash, then 'top' in the terminal "
               f"or the dashboard's Profiler section.")
     else:
         print("nothing to change: the profiler is already set up.")

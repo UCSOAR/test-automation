@@ -10,7 +10,7 @@
  * @date    Jan 28, 2026
  * @brief   Prints a table of every FreeRTOS task (state, priority, stack high
  *          water mark, CPU usage) and the heap, every 2 s while profileSystem
- *          is true (debug commands "profile" / "stop profiling").
+ *          is true (debug commands "top" / "topq").
  ********************************************************************************
  */
 

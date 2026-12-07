@@ -382,23 +382,23 @@ def test_profiler_parse():
 
 
 def test_profiler_pack(tmp_path, monkeypatch):
-    """`profile`, values from the table, then `stop profiling`; a too-low heap fails the check."""
+    """`top`, values from the table, then `topq`; a too-low heap fails the check."""
     from soartest.commands import parse, run as run_command
     monkeypatch.chdir(tmp_path)
     (tmp_path / "soartest.yaml").write_text("commands:\n  use: [profiler]\n")
     cfg = config.load(cli={"target.port": "sim"})
     spec = {c.name: c for c in parse(cfg["commands"])}["cmd.system.profile"]
-    assert spec.send == "profile" and spec.then == "stop profiling"
+    assert spec.send == "top" and spec.then == "topq"
     dut = Dut(open_transport("sim", 0, cfg))
     sent = []
     dut.t.listeners.append(lambda d, line: sent.append(line) if d == ">" else None)
     try:
         r = run_command(dut, spec)
         assert r.status == "PASS" and r.values["heap_min"] == 18640, r.msg
-        assert sent[-1] == "stop profiling"
+        assert sent[-1] == "topq"
     finally:
         dut.t.close()
-    low_heap = {"commands": {"x": {"send": "profile", "sim": FIRMWARE_PROF}}}      # heap_min 512 < 1024
+    low_heap = {"commands": {"x": {"send": "top", "sim": FIRMWARE_PROF}}}      # heap_min 512 < 1024
     dut = Dut(open_transport("sim", 0, low_heap))
     try:
         r = run_command(dut, spec)
@@ -491,7 +491,7 @@ def test_setup_profiler_on_a_board(tmp_path):
     assert main.index("ProfilerTask::Inst().InitTask()") > main.index("DebugTask::Inst().InitTask()")
     assert '#include "../SoarOS/Profiler/ProfilerTask.hpp"' in main
     dbg = (r / "Components" / "DebugTask.cpp").read_text()
-    assert dbg.index('"profile"') < dbg.index('"sysinfo"') and "ProfilerTask.hpp" in dbg
+    assert dbg.index('"top"') < dbg.index('"sysinfo"') and "ProfilerTask.hpp" in dbg
     assert (r / ".cproject").read_text() == ('<entry excluding="a" kind="sourcePath" name=""/>\n'
                                              '<entry kind="sourcePath" name="SoarOS"/>\n')
     assert (r / "SoarOS" / "Profiler" / "RunTimeStatsTimer.c").is_file()

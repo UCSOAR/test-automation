@@ -1,6 +1,6 @@
 """Read the SoarOS ProfilerTask table (SoarOS/Profiler/ProfilerTask.cpp).
 
-`profile` makes the board print this every 2 s until `stop profiling`:
+`top` makes the board print this every 2 s until `topq`:
 
     <ESC>[2J<ESC>[HTask Name, Task State, Task Priority, Stack High Water Mark (words), Task CPU Usage
 
@@ -17,8 +17,8 @@ from __future__ import annotations
 import re
 import time
 
-START = "profile"
-STOP = "stop profiling"
+START = "top"
+STOP = "topq"
 HEADER = "Task Name, Task State"
 HEAP_HEADER = "Free Heap (bytes), Min Ever Free Heap (bytes)"
 STACK_LOW = 256          # bytes never used: under this a task is close to overflowing its stack
@@ -73,7 +73,7 @@ def parse(lines: list[str]) -> dict:
                           "stack_words": words, "cpu": _cpu(cpu), "cpu_text": cpu})
     if result is None:
         return {"ok": False, "tasks": [], "summary": {}, "stack_low": STACK_LOW,
-                "error": "no profiler table (is ProfilerTask in this firmware? try 'profile' in the terminal)"}
+                "error": "no profiler table (is ProfilerTask in this firmware? try 'top' in the terminal)"}
     tasks, summary = result
     tasks = sorted(tasks, key=lambda t: -(t["cpu"] if t["cpu"] is not None else -1))
     low = min(tasks, key=lambda t: t["stack_free"])
@@ -83,7 +83,7 @@ def parse(lines: list[str]) -> dict:
 
 
 def run(dut, timeout_s: float = 6.0) -> dict:
-    """`profile`, read one complete table, `stop profiling`. Call with the port lock held."""
+    """`top`, read one complete table, `topq`. Call with the port lock held."""
     dut.t.drain()
     dut.t.write_line(START)
     lines: list[str] = []
@@ -95,7 +95,7 @@ def run(dut, timeout_s: float = 6.0) -> dict:
             if line is None:
                 continue
             lines.append(line)
-            if "unknown command: profile" in line:
+            if f"unknown command: {START}" in line:
                 break
             if _HEAP.match(_ANSI.sub("", line).strip()) and any(HEAP_HEADER in l for l in lines):
                 out = parse(lines)
@@ -105,7 +105,7 @@ def run(dut, timeout_s: float = 6.0) -> dict:
         dut.t.write_line(STOP)
     if out is None or not out["ok"]:
         out = parse(lines)
-        if any("unknown command: profile" in l for l in lines):
-            out["error"] = "the board doesn't know 'profile': flash firmware with the SoarOS ProfilerTask"
+        if any(f"unknown command: {START}" in l for l in lines):
+            out["error"] = f"the board doesn't know '{START}': flash firmware with the SoarOS ProfilerTask"
     out["t"] = time.time()
     return out

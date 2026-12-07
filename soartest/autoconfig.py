@@ -140,7 +140,11 @@ def generate(src: str, source_name: str = "DebugTask.cpp") -> tuple[dict, list[s
     if "sysinfo" in names:
         use.append("system")
         handled |= {"sysinfo", "sysreset"}
-    if "profile" in names:
+    if "top" in names:
+        stop = "topq" if "topq" in names else next((n for n in names if n.startswith("stop") and "prof" in n), "topq")
+        use.append({"pack": "profiler", "with": {"cmd": "top", "stop": stop}})
+        handled |= {"top", stop}
+    elif "profile" in names:
         stop = next((n for n in names if n.startswith("stop") and "prof" in n), "stop profiling")
         use.append({"pack": "profiler", "with": {"cmd": "profile", "stop": stop}})
         handled |= {"profile", stop}

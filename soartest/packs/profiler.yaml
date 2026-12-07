@@ -1,9 +1,9 @@
-about: SoarOS ProfilerTask - "profile" prints every task's state, priority, stack high-water mark and CPU %, plus heap
+about: SoarOS ProfilerTask - "top" prints every task's state, priority, stack high-water mark and CPU %, plus heap
 drivers: SoarOS/Profiler/ProfilerTask + RunTimeStatsTimer.c (FreeRTOSConfig.h configGENERATE_RUN_TIME_STATS 1)
 block: system
 params:
-  cmd: profile
-  stop: stop profiling
+  cmd: top
+  stop: topq
   min_heap: 1024                     # bytes of heap that must never be used up
 commands:
   profile:
