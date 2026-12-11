@@ -1,5 +1,8 @@
 sts text eol=lf
 *.sh text eol=lf
+*.command text eol=lf
 sts.cmd text eol=crlf
 sim text eol=lf
 sim.cmd text eol=crlf
+update text eol=lf
+update.cmd text eol=crlf

@@ -8,7 +8,10 @@ host discovers them and runs them with no host-side test code.
 tools/soar-test/sts run -p smoke          # from the SOAR repo root
 ```
 Windows works natively: Git Bash uses `./sts`, cmd/PowerShell uses `sts.cmd`
-(or `.\sts` from the folder). Only Python 3.9+ is required.
+(or `.\sts` from the folder), and `update.cmd` rebuilds the Python env and dashboard.
+On macOS, Terminal uses `./sts`, `./sim`, `./update`, and the `macos/` folder has
+double-clickable Finder launchers (`sts.command`, `sim.command`, `update.command`).
+Only Python 3.9+ is required (Node.js is only needed to rebuild the web dashboard).
 `sts` is a script in this folder, not a global command, so always give a path
 to it (`./sts`, not `sts`).
 
@@ -259,8 +262,13 @@ Sections in that file replace the same sections of `soartest.yaml`, so `./sts ru
 uses them too. Live readings are also written to
 `debug_log/<time>_readings.csv`.
 
+**Updating after edits or pulls:** run `update.cmd` (Windows) or `./update` (macOS / Linux / Git Bash)
+to reinstall the Python package into `.venv` and rebuild the dashboard (`npm install` + `npm run build`).
+Pass `--pull` to run `git pull --ff-only` first. On macOS, you can also double-click
+`macos/update.command`, `macos/sts.command`, or `macos/sim.command` directly from Finder.
+
 ```sh
-cd dashboard && npm install && npm run build && cd ..   # once, needs Node 18+
+./update                         # Windows: update.cmd (add --pull to git pull first)
 ./sts dash                       # opens http://127.0.0.1:8765
 ./sts dash --port sim            # try it without a board
 ./sts dash --host 0.0.0.0        # let other laptops on the bench Wi-Fi open it
